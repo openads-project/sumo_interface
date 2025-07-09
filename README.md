@@ -1,2 +1,5 @@
 # sumo_its_interface
-SUMO interface for ika's ROS 2 perception_interfaces
+
+This repository contains a ROS 2 package providing an interface between SUMO and perception interfaces.
+
+TODO

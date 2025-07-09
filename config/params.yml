@@ -1,0 +1,4 @@
+/**/*:
+  ros__parameters:
+    frequency: 10.0
+    sumo_config_file: /docker-ros/additional-files/example/sumo.sumocfg
