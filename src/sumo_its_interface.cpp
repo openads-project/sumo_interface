@@ -1,3 +1,5 @@
+#define HAVE_LIBSUMOGUI
+
 #include <chrono>
 #include <functional>
 
@@ -122,9 +124,7 @@ void SumoItsInterface::setup() {
   const std::vector<std::string> cmd = {"sumo", "-c", sumo_config_file_, "--no-step-log"};
 
   auto result = libsumo::Simulation::start(cmd);
-  if (result.first != 0) {
-    RCLCPP_ERROR(this->get_logger(), "Failed to start SUMO: %s", result.second.c_str());
-  }
+  RCLCPP_INFO(this->get_logger(), "Started: %s", result.second.c_str());
 
   // callback for dynamic parameter configuration
   parameters_callback_ = this->add_on_set_parameters_callback(std::bind(&SumoItsInterface::parametersCallback, this, std::placeholders::_1));
