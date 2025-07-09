@@ -1,17 +1,25 @@
 <?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
+
   <name>sumo_its_interface</name>
   <version>0.0.0</version>
-  <description>SUMO interface for ika's ROS 2 perception_interfaces</description>
-  <maintainer email="maintainer@example.com">Maintainer Name</maintainer>
-  <license>Apache-2.0</license>
+  <description>TODO</description>
+
+  <maintainer email="guido.linden@ika.rwth-aachen.de">Guido Linden</maintainer>
+  <author email="guido.linden@ika.rwth-aachen.de">Guido Linden</author>
+  <author email="jean-pierre.busch@ika.rwth-aachen.de">Jean-Pierre Busch</author>
+
+  <license>TODO</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
+
   <depend>rclcpp</depend>
-  <depend>ament_index_cpp</depend>
   <depend>perception_msgs</depend>
   <depend>perception_msgs_utils</depend>
 
-  <test_depend>ament_lint_auto</test_depend>
-  <test_depend>ament_lint_common</test_depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+
 </package>
