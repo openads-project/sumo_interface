@@ -121,6 +121,16 @@ rcl_interfaces::msg::SetParametersResult SumoItsInterface::parametersCallback(co
 
 void SumoItsInterface::setup() {
 
+  // validate simulation step and realtime factor
+  if (sim_step_ <= 0.0) {
+    RCLCPP_FATAL(this->get_logger(), "Invalid simulation step: %f, must be greater than 0", sim_step_);
+    exit(EXIT_FAILURE);
+  }
+  if (rt_factor_ <= 0.0) {
+    RCLCPP_FATAL(this->get_logger(), "Invalid realtime factor: %f, must be greater than 0", rt_factor_);
+    exit(EXIT_FAILURE);
+  }
+
   // init sumo
   RCLCPP_INFO(this->get_logger(), "SUMO ITS interface node started");
   const std::vector<std::string> cmd = {"sumo", "-c", sumo_config_file_, "--no-step-log", "--step-length", std::to_string(sim_step_)};
@@ -144,12 +154,25 @@ void SumoItsInterface::setup() {
 void SumoItsInterface::simCallback() {
   libsumo::Simulation::step();
 
+  // generate and publish clock message
   double sim_time = libsumo::Simulation::getTime();
   RCLCPP_DEBUG(this->get_logger(), "SUMO simulation time: %f", sim_time);
-  publishClock(sim_time);
+  rosgraph_msgs::msg::Clock clock_msg;
+  clock_msg.clock.sec = static_cast<int32_t>(sim_time);
+  clock_msg.clock.nanosec = static_cast<uint32_t>((sim_time - clock_msg.clock.sec) * 1e9);
+  clock_publisher_->publish(clock_msg);
 
+  // publish object list at specified frequency
+  if(obj_freq_ > 0 && ++objects_step_count_ >= static_cast<unsigned int>(1.0 / (obj_freq_ * sim_step_))) {
+    publishObjectList(clock_msg.clock);
+    objects_step_count_ = 0;  // reset step count
+  }
+
+}
+
+void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) {
   perception_msgs::msg::ObjectList list;
-  list.header.stamp = this->now();
+  list.header.stamp = rostime;
   list.header.frame_id = "map";
 
   auto vehicles = libsumo::Vehicle::getIDList();
@@ -171,15 +194,7 @@ void SumoItsInterface::simCallback() {
 
     list.objects.push_back(obj);
   }
-
   obj_publisher_->publish(list);
-}
-
-void SumoItsInterface::publishClock(double sim_time) {
-  rosgraph_msgs::msg::Clock clock_msg;
-  clock_msg.clock.sec = static_cast<int32_t>(sim_time);
-  clock_msg.clock.nanosec = static_cast<uint32_t>((sim_time - clock_msg.clock.sec) * 1e9);
-  clock_publisher_->publish(clock_msg);
 }
 
 }  // namespace sumo_its_interface

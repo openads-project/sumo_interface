@@ -78,13 +78,11 @@ class SumoItsInterface : public rclcpp::Node {
   void simCallback();
 
  private:
-
   /**
-   * @brief Publishes the current simulation time
-   *
-   * @param sim_time current simulation time
+   * @brief Publishes the object list
+   * @param rostime ROS time
    */
-  void publishClock(double sim_time);
+  void publishObjectList(builtin_interfaces::msg::Time rostime);
 
   /**
    * @brief Auto-reconfigurable parameters for dynamic reconfiguration
@@ -112,6 +110,7 @@ class SumoItsInterface : public rclcpp::Node {
   double rt_factor_ = 1.0;  // factor to speed up or slow down simulation time
   double obj_freq_ = 1.0;
   std::string sumo_config_file_ = "/docker-ros/additional-files/example/sumo.sumocfg";
+  unsigned int objects_step_count_ = 0;  // number of steps since last object list publication
 };
 
 
