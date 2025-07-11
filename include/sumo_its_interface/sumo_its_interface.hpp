@@ -8,6 +8,7 @@
 
 #include <rclcpp/rclcpp.hpp>
 
+#include <rosgraph_msgs/msg/clock.hpp>
 #include <perception_msgs/msg/ego.hpp>
 #include <perception_msgs/msg/object_list.hpp>
 #include <perception_msgs_utils/object_access.hpp>
@@ -72,11 +73,18 @@ class SumoItsInterface : public rclcpp::Node {
   void setup();
 
   /**
-   * @brief Processes timer triggers
+   * @brief Processes simulation steps
    */
-  void timerCallback();
+  void simCallback();
 
  private:
+
+  /**
+   * @brief Publishes the current simulation time
+   *
+   * @param sim_time current simulation time
+   */
+  void publishClock(double sim_time);
 
   /**
    * @brief Auto-reconfigurable parameters for dynamic reconfiguration
@@ -91,15 +99,18 @@ class SumoItsInterface : public rclcpp::Node {
   /**
    * @brief Publisher
    */
-  rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr publisher_;
+  rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_publisher_;
+  rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr obj_publisher_;
 
   /**
    * @brief Timer
    */
-  rclcpp::TimerBase::SharedPtr timer_;
+  rclcpp::TimerBase::SharedPtr sim_timer_;
 
   // parameters
-  double freq_ = 1.0;
+  double sim_step_ = 0.1;  // step size for SUMO simulation
+  double rt_factor_ = 1.0;  // factor to speed up or slow down simulation time
+  double obj_freq_ = 1.0;
   std::string sumo_config_file_ = "/docker-ros/additional-files/example/sumo.sumocfg";
 };
 

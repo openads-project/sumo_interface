@@ -11,7 +11,9 @@ namespace sumo_its_interface {
 
 SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
 
-  this->declareAndLoadParameter("frequency", freq_, "publish frequency");
+  this->declareAndLoadParameter("realtime_factor", rt_factor_, "factor to speed up or slow down simulation time");
+  this->declareAndLoadParameter("sim_step", sim_step_, "step size for SUMO simulation");
+  this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list");
   this->declareAndLoadParameter("sumo_config_file", sumo_config_file_, "path to SUMO configuration file");
   this->setup();
 }
@@ -121,7 +123,7 @@ void SumoItsInterface::setup() {
 
   // init sumo
   RCLCPP_INFO(this->get_logger(), "SUMO ITS interface node started");
-  const std::vector<std::string> cmd = {"sumo", "-c", sumo_config_file_, "--no-step-log"};
+  const std::vector<std::string> cmd = {"sumo", "-c", sumo_config_file_, "--no-step-log", "--step-length", std::to_string(sim_step_)};
 
   auto result = libsumo::Simulation::start(cmd);
   RCLCPP_INFO(this->get_logger(), "Started: %s", result.second.c_str());
@@ -130,15 +132,21 @@ void SumoItsInterface::setup() {
   parameters_callback_ = this->add_on_set_parameters_callback(std::bind(&SumoItsInterface::parametersCallback, this, std::placeholders::_1));
 
   // publisher for publishing outgoing messages
-  publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/object_list", 10);
-  RCLCPP_INFO(this->get_logger(), "Publishing to '%s'", publisher_->get_topic_name());
+  clock_publisher_ = this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 10);
+  RCLCPP_INFO(this->get_logger(), "Publishing clock to '%s'", clock_publisher_->get_topic_name());
+  obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/object_list", 10);
+  RCLCPP_INFO(this->get_logger(), "Publishing object-list to '%s'", obj_publisher_->get_topic_name());
 
   // timer for repeatedly invoking a callback
-  timer_ = this->create_wall_timer(std::chrono::duration<double>(1.0 / freq_), std::bind(&SumoItsInterface::timerCallback, this));
+  sim_timer_ = this->create_wall_timer(std::chrono::duration<double>(sim_step_ / rt_factor_), std::bind(&SumoItsInterface::simCallback, this));
 }
 
-void SumoItsInterface::timerCallback() {
+void SumoItsInterface::simCallback() {
   libsumo::Simulation::step();
+
+  double sim_time = libsumo::Simulation::getTime();
+  RCLCPP_DEBUG(this->get_logger(), "SUMO simulation time: %f", sim_time);
+  publishClock(sim_time);
 
   perception_msgs::msg::ObjectList list;
   list.header.stamp = this->now();
@@ -164,12 +172,17 @@ void SumoItsInterface::timerCallback() {
     list.objects.push_back(obj);
   }
 
-  publisher_->publish(list);
+  obj_publisher_->publish(list);
 }
 
-
+void SumoItsInterface::publishClock(double sim_time) {
+  rosgraph_msgs::msg::Clock clock_msg;
+  clock_msg.clock.sec = static_cast<int32_t>(sim_time);
+  clock_msg.clock.nanosec = static_cast<uint32_t>((sim_time - clock_msg.clock.sec) * 1e9);
+  clock_publisher_->publish(clock_msg);
 }
 
+}  // namespace sumo_its_interface
 
 int main(int argc, char *argv[]) {
 
