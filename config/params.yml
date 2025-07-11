@@ -1,4 +1,6 @@
 /**/*:
   ros__parameters:
-    frequency: 10.0
+    realtime_factor: 1.0
+    sim_step: 0.05
+    objects_frequency: 10.0
     sumo_config_file: /docker-ros/additional-files/example/sumo.sumocfg
