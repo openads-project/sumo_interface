@@ -1,5 +1,6 @@
 /**/*:
   ros__parameters:
+    headless_mode: false
     realtime_factor: 1.0
     sim_step: 0.05
     objects_frequency: 10.0

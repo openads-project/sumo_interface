@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#define HAVE_LIBSUMOGUI
 #include <libsumo/libsumo.h>
 
 #include <rclcpp/rclcpp.hpp>
@@ -107,6 +108,7 @@ class SumoItsInterface : public rclcpp::Node {
   rclcpp::TimerBase::SharedPtr sim_timer_;
 
   // parameters
+  bool headless_mode_ = false;  // run SUMO in headless mode (without GUI)
   double sim_step_ = 0.1;  // step size for SUMO simulation
   double rt_factor_ = 1.0;  // factor to speed up or slow down simulation time
   double obj_freq_ = 1.0;
