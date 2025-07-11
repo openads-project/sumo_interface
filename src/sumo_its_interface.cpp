@@ -13,7 +13,7 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("realtime_factor", rt_factor_, "factor to speed up or slow down simulation time", false);
   this->declareAndLoadParameter("sim_step", sim_step_, "step size for SUMO simulation", false);
   this->declareAndLoadParameter("sumo_config_file", sumo_config_file_, "path to SUMO configuration file", false);
-  this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list", false);
+  this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list");
   this->setup();
 }
 
