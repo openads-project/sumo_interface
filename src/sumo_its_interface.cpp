@@ -161,9 +161,6 @@ void SumoItsInterface::simCallback() {
   clock_publisher_->publish(clock_msg);
   
   // publish object list at specified frequency
-  RCLCPP_DEBUG(this->get_logger(), "Object frequency: %f", obj_freq_);
-  RCLCPP_DEBUG(this->get_logger(), "1 / obj_freq_: %f", (1.0 / obj_freq_));
-  RCLCPP_DEBUG(this->get_logger(), "Remainder: %f", std::remainder(sim_time, (1.0 / obj_freq_)));
   if((obj_freq_ > 0 && (std::fabs(std::remainder(sim_time, (1.0 / obj_freq_))) <= PUBLISH_FREQ_EPSILON)) || sim_time == 0.0) {
     publishObjectList(clock_msg.clock);
   }
