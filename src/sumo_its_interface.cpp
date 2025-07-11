@@ -11,8 +11,8 @@ namespace sumo_its_interface {
 
 SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
 
-  this->declareAndLoadParameter("realtime_factor", rt_factor_, "factor to speed up or slow down simulation time");
-  this->declareAndLoadParameter("sim_step", sim_step_, "step size for SUMO simulation");
+  this->declareAndLoadParameter("realtime_factor", rt_factor_, "factor to speed up or slow down simulation time", false);
+  this->declareAndLoadParameter("sim_step", sim_step_, "step size for SUMO simulation", false);
   this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list");
   this->declareAndLoadParameter("sumo_config_file", sumo_config_file_, "path to SUMO configuration file");
   this->setup();
@@ -152,8 +152,6 @@ void SumoItsInterface::setup() {
 }
 
 void SumoItsInterface::simCallback() {
-  libsumo::Simulation::step();
-
   // generate and publish clock message
   double sim_time = libsumo::Simulation::getTime();
   RCLCPP_DEBUG(this->get_logger(), "SUMO simulation time: %f", sim_time);
@@ -161,13 +159,17 @@ void SumoItsInterface::simCallback() {
   clock_msg.clock.sec = static_cast<int32_t>(sim_time);
   clock_msg.clock.nanosec = static_cast<uint32_t>((sim_time - clock_msg.clock.sec) * 1e9);
   clock_publisher_->publish(clock_msg);
-
+  
   // publish object list at specified frequency
-  if(obj_freq_ > 0 && ++objects_step_count_ >= static_cast<unsigned int>(1.0 / (obj_freq_ * sim_step_))) {
+  RCLCPP_DEBUG(this->get_logger(), "Object frequency: %f", obj_freq_);
+  RCLCPP_DEBUG(this->get_logger(), "1 / obj_freq_: %f", (1.0 / obj_freq_));
+  RCLCPP_DEBUG(this->get_logger(), "Remainder: %f", std::remainder(sim_time, (1.0 / obj_freq_)));
+  if((obj_freq_ > 0 && (std::fabs(std::remainder(sim_time, (1.0 / obj_freq_))) <= PUBLISH_FREQ_EPSILON)) || sim_time == 0.0) {
     publishObjectList(clock_msg.clock);
-    objects_step_count_ = 0;  // reset step count
   }
 
+  // step SUMO simulation
+  libsumo::Simulation::step();
 }
 
 void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) {
