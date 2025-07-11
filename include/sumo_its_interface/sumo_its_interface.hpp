@@ -20,7 +20,7 @@ template <typename C> struct is_vector : std::false_type {};
 template <typename T,typename A> struct is_vector< std::vector<T,A> > : std::true_type {};    
 template <typename C> inline constexpr bool is_vector_v = is_vector<C>::value;
 
-constexpr double PUBLISH_FREQ_EPSILON = 1e-3;
+constexpr double PUBLISH_FREQ_EPSILON = 1e-6;
 
 /**
  * @brief SumoItsInterface class
