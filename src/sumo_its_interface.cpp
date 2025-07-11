@@ -9,11 +9,11 @@ namespace sumo_its_interface {
 
 SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
 
+  this->declareAndLoadParameter("headless_mode", headless_mode_, "run SUMO in headless mode (without GUI)", false);
   this->declareAndLoadParameter("realtime_factor", rt_factor_, "factor to speed up or slow down simulation time", false);
   this->declareAndLoadParameter("sim_step", sim_step_, "step size for SUMO simulation", false);
-  this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list");
-  this->declareAndLoadParameter("sumo_config_file", sumo_config_file_, "path to SUMO configuration file");
-  this->declareAndLoadParameter("headless_mode", headless_mode_, "run SUMO in headless mode (without GUI)");
+  this->declareAndLoadParameter("sumo_config_file", sumo_config_file_, "path to SUMO configuration file", false);
+  this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list", false);
   this->setup();
 }
 
