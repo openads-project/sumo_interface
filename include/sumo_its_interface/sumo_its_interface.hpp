@@ -10,8 +10,6 @@
 #include <rclcpp/rclcpp.hpp>
 
 #include <rosgraph_msgs/msg/clock.hpp>
-#include <perception_msgs/msg/ego.hpp>
-#include <perception_msgs/msg/object_list.hpp>
 #include <perception_msgs_utils/object_access.hpp>
 
 
@@ -106,6 +104,11 @@ class SumoItsInterface : public rclcpp::Node {
    * @brief Timer
    */
   rclcpp::TimerBase::SharedPtr sim_timer_;
+
+  /**
+   * @brief SUMO -> perception_msgs/msg/ObjectClassification
+   */
+  perception_msgs::msg::ObjectClassification classifySumoVehicleType(const std::string & sumo_type);
 
   // parameters
   bool headless_mode_ = false;

@@ -169,6 +169,39 @@ void SumoItsInterface::simCallback() {
   libsumo::Simulation::step();
 }
 
+
+perception_msgs::msg::ObjectClassification classifySumoVehicleType(
+  const std::string & sumo_type)
+{
+  using OC = perception_msgs::msg::ObjectClassification;
+  perception_msgs::msg::ObjectClassification cls;
+  cls.probability = 1.0;
+
+  // the default SUMO types are defined in https://sumo.dlr.de/docs/Vehicle_Type_Parameter_Defaults.html
+  if (sumo_type == "bus" || sumo_type == "coach") {
+    cls.type = OC::BUS;
+  } else if (sumo_type == "truck") {
+    cls.type = OC::TRUCK;
+  } else if (sumo_type == "trailer") {
+    cls.type = OC::TRAILER;
+  } else if (sumo_type == "taxi" || sumo_type == "passenger") {
+    cls.type = OC::CAR;
+  } else if (sumo_type == "motorcycle" || sumo_type == "moped") {
+    cls.type = OC::MOTORBIKE;
+  } else if (sumo_type == "bicycle") {
+    cls.type = OC::BICYCLE;
+  } else if (sumo_type == "tram" || sumo_type == "rail") {
+    cls.type = OC::TRAIN;
+  } else if (sumo_type == "default"   || sumo_type == "emergency") {
+    cls.type = OC::CAR_UNION; // assumption that default and emergency types are most likely cars
+  } else {
+    cls.type = OC::UNKNOWN;
+  }
+
+  return cls;
+}
+
+
 void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) {
   perception_msgs::msg::ObjectList list;
   list.header.stamp = rostime;
@@ -177,19 +210,31 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
   auto vehicles = libsumo::Vehicle::getIDList();
   for (const auto &id : vehicles) {
     perception_msgs::msg::Object obj;
+
+    // initialize everything in obj.state, set model_id, clear history & preds
     perception_msgs::object_access::initializeState(obj, perception_msgs::msg::EGO::MODEL_ID);
+
+    // set header on state
+    obj.state.header.stamp = rostime;
+    obj.state.header.frame_id = "map";
+
+    // lifetime ID & existence
     obj.id = std::hash<std::string>{}(id);
     obj.existence_probability = 1.0;
 
+    // get raw values from sumo and set them
     auto pos = libsumo::Vehicle::getPosition(id);
     auto speed = libsumo::Vehicle::getSpeed(id);
     auto angle_deg = libsumo::Vehicle::getAngle(id);
     double angle_rad = angle_deg * M_PI / 180.0;
+    auto type = libsumo::Vehicle::getVehicleClass(id);
 
     perception_msgs::object_access::setX(obj, pos.x);
     perception_msgs::object_access::setY(obj, pos.y);
     perception_msgs::object_access::setYaw(obj, angle_rad);
     perception_msgs::object_access::setVelLon(obj, speed);
+    auto cls = sumo_its_interface::classifySumoVehicleType(type);
+    obj.state.classifications.push_back(cls);
 
     list.objects.push_back(obj);
   }
