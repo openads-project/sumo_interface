@@ -188,8 +188,7 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
 
     auto pos = libsumo::Vehicle::getPosition(id);
     auto speed = libsumo::Vehicle::getSpeed(id);
-    auto angle_deg = libsumo::Vehicle::getAngle(id);
-    double angle_rad = angle_deg * M_PI / 180.0;
+    double angle_rad = -(libsumo::Vehicle::getAngle(id) - 90.0) * M_PI / 180.0;
 
     auto geo_pos = libsumo::Simulation::convertGeo(pos.x, pos.y);
 
