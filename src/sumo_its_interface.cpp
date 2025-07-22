@@ -193,6 +193,14 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
 
     auto geo_pos = libsumo::Simulation::convertGeo(pos.x, pos.y);
 
+    auto length = libsumo::Vehicle::getLength(id);
+    auto width = libsumo::Vehicle::getWidth(id);
+    auto height = libsumo::Vehicle::getHeight(id);
+
+    perception_msgs::object_access::setLength(obj, length);
+    perception_msgs::object_access::setWidth(obj, width);
+    perception_msgs::object_access::setHeight(obj, height);
+
     double utm_x, utm_y;
     int zone;
     bool northp;
