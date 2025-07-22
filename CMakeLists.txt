@@ -5,10 +5,13 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
+include(${PROJECT_NAME}-extras.cmake)
+
 find_package(ament_cmake REQUIRED)
-find_package(rclcpp REQUIRED)
+find_package(GeographicLib REQUIRED)
 find_package(perception_msgs REQUIRED)
 find_package(perception_msgs_utils REQUIRED)
+find_package(rclcpp REQUIRED)
 
 set(TARGET_NAME sumo_its_interface)
 
@@ -27,7 +30,10 @@ ament_target_dependencies(${TARGET_NAME}
 )
 
 find_library(SUMOCPP_LIB sumocpp)
-target_link_libraries(${TARGET_NAME} ${SUMOCPP_LIB})
+target_link_libraries(${TARGET_NAME}
+  ${SUMOCPP_LIB}
+  ${GeographicLib_LIBRARIES}
+)
 
 install(TARGETS ${TARGET_NAME}
   DESTINATION lib/${PROJECT_NAME}
