@@ -225,7 +225,7 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     perception_msgs::object_access::setYaw(obj, angle_rad);
     perception_msgs::object_access::setVelLon(obj, speed);
 
-    list.objects.push_back(obj);
+    if (list.header.frame_id != "unset") list.objects.push_back(obj);
   }
   obj_publisher_->publish(list);
 }
