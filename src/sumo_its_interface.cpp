@@ -2,6 +2,7 @@
 #include <functional>
 
 #include <sumo_its_interface/sumo_its_interface.hpp>
+#include <GeographicLib/UTMUPS.hpp>
 
 
 namespace sumo_its_interface {
@@ -172,9 +173,13 @@ void SumoItsInterface::simCallback() {
 void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) {
   perception_msgs::msg::ObjectList list;
   list.header.stamp = rostime;
-  list.header.frame_id = "map";
+  list.header.frame_id = "unset";
 
   auto vehicles = libsumo::Vehicle::getIDList();
+  // Static variables to store initial UTM zone and hemisphere
+  static int initial_zone = -1;
+  static bool initial_northp = true;
+
   for (const auto &id : vehicles) {
     perception_msgs::msg::Object obj;
     perception_msgs::object_access::initializeState(obj, perception_msgs::msg::EGO::MODEL_ID);
@@ -186,8 +191,30 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     auto angle_deg = libsumo::Vehicle::getAngle(id);
     double angle_rad = angle_deg * M_PI / 180.0;
 
-    perception_msgs::object_access::setX(obj, pos.x);
-    perception_msgs::object_access::setY(obj, pos.y);
+    auto geo_pos = libsumo::Simulation::convertGeo(pos.x, pos.y);
+
+    double utm_x, utm_y;
+    int zone;
+    bool northp;
+    double conv_angle;
+    double k;
+    GeographicLib::UTMUPS::Forward(geo_pos.y, geo_pos.x, zone, northp, utm_x, utm_y, conv_angle, k);
+
+    // Set frame_id only if unset, otherwise check for zone/hemisphere change
+    if (list.header.frame_id == "unset") {
+      std::ostringstream frame_id_stream;
+      frame_id_stream << "UTM_" << zone << (northp ? "N" : "S");
+      list.header.frame_id = frame_id_stream.str();
+      initial_zone = zone;
+      initial_northp = northp;
+    } else {
+      if (zone != initial_zone || northp != initial_northp) {
+        RCLCPP_ERROR_STREAM(this->get_logger(), "UTM zone or hemisphere changed for vehicle " << id << ": was UTM_" << initial_zone << (initial_northp ? "N" : "S") << ", now UTM_" << zone << (northp ? "N" : "S"));
+      }
+    }
+
+    perception_msgs::object_access::setX(obj, utm_x);
+    perception_msgs::object_access::setY(obj, utm_y);
     perception_msgs::object_access::setYaw(obj, angle_rad);
     perception_msgs::object_access::setVelLon(obj, speed);
 
