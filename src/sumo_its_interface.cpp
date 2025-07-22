@@ -182,7 +182,7 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
 
   for (const auto &id : vehicles) {
     perception_msgs::msg::Object obj;
-    perception_msgs::object_access::initializeState(obj, perception_msgs::msg::EGO::MODEL_ID);
+    perception_msgs::object_access::initializeState(obj, perception_msgs::msg::ISCACTR::MODEL_ID);
     obj.id = std::hash<std::string>{}(id);
     obj.existence_probability = 1.0;
 
