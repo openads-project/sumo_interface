@@ -211,7 +211,7 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     // Set frame_id only if unset, otherwise check for zone/hemisphere change
     if (list.header.frame_id == "unset") {
       std::ostringstream frame_id_stream;
-      frame_id_stream << "UTM_" << zone << (northp ? "N" : "S");
+      frame_id_stream << "utm_" << zone << (northp ? "N" : "S");
       list.header.frame_id = frame_id_stream.str();
       initial_zone = zone;
       initial_northp = northp;
