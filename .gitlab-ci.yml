@@ -3,6 +3,7 @@ include:
 
 variables:
   PLATFORM: amd64,arm64
+  RMW_IMPLEMENTATION: rmw_zenoh_cpp
   TARGET: dev,run
   BASE_IMAGE: rwthika/ros2:jazzy
   COMMAND: ros2 launch sumo_its_interface sumo_its_interface_launch.py
