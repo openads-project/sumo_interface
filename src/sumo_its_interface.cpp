@@ -2,6 +2,7 @@
 #include <functional>
 
 #include <sumo_its_interface/sumo_its_interface.hpp>
+#include <GeographicLib/UTMUPS.hpp>
 
 
 namespace sumo_its_interface {
@@ -205,14 +206,18 @@ perception_msgs::msg::ObjectClassification classifySumoVehicleType(
 void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) {
   perception_msgs::msg::ObjectList list;
   list.header.stamp = rostime;
-  list.header.frame_id = "map";
+  list.header.frame_id = "unset";
 
   auto vehicles = libsumo::Vehicle::getIDList();
+  // Static variables to store initial UTM zone and hemisphere
+  static int initial_zone = -1;
+  static bool initial_northp = true;
+
   for (const auto &id : vehicles) {
     perception_msgs::msg::Object obj;
 
     // initialize everything in obj.state, set model_id, clear history & preds
-    perception_msgs::object_access::initializeState(obj, perception_msgs::msg::EGO::MODEL_ID);
+    perception_msgs::object_access::initializeState(obj, perception_msgs::msg::ISACTR::MODEL_ID);
 
     // set header on state
     obj.state.header.stamp = rostime;
@@ -225,18 +230,47 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     // get raw values from sumo and set them
     auto pos = libsumo::Vehicle::getPosition(id);
     auto speed = libsumo::Vehicle::getSpeed(id);
-    auto angle_deg = libsumo::Vehicle::getAngle(id);
-    double angle_rad = angle_deg * M_PI / 180.0;
-    auto type = libsumo::Vehicle::getVehicleClass(id);
 
-    perception_msgs::object_access::setX(obj, pos.x);
-    perception_msgs::object_access::setY(obj, pos.y);
+    double angle_rad = -(libsumo::Vehicle::getAngle(id) - 90.0) * M_PI / 180.0;
+
+    auto geo_pos = libsumo::Simulation::convertGeo(pos.x, pos.y);
+
+    auto length = libsumo::Vehicle::getLength(id);
+    auto width = libsumo::Vehicle::getWidth(id);
+    auto height = libsumo::Vehicle::getHeight(id);
+
+    perception_msgs::object_access::setLength(obj, length);
+    perception_msgs::object_access::setWidth(obj, width);
+    perception_msgs::object_access::setHeight(obj, height);
+
+    double utm_x, utm_y;
+    int zone;
+    bool northp;
+    double conv_angle;
+    double k;
+    GeographicLib::UTMUPS::Forward(geo_pos.y, geo_pos.x, zone, northp, utm_x, utm_y, conv_angle, k);
+
+    // Set frame_id only if unset, otherwise check for zone/hemisphere change
+    if (list.header.frame_id == "unset") {
+      std::ostringstream frame_id_stream;
+      frame_id_stream << "utm_" << zone << (northp ? "N" : "S");
+      list.header.frame_id = frame_id_stream.str();
+      initial_zone = zone;
+      initial_northp = northp;
+    } else {
+      if (zone != initial_zone || northp != initial_northp) {
+        RCLCPP_ERROR_STREAM(this->get_logger(), "UTM zone or hemisphere changed for vehicle " << id << ": was UTM_" << initial_zone << (initial_northp ? "N" : "S") << ", now UTM_" << zone << (northp ? "N" : "S"));
+      }
+    }
+
+    perception_msgs::object_access::setX(obj, utm_x);
+    perception_msgs::object_access::setY(obj, utm_y);
     perception_msgs::object_access::setYaw(obj, angle_rad);
     perception_msgs::object_access::setVelLon(obj, speed);
     auto cls = sumo_its_interface::classifySumoVehicleType(type);
     obj.state.classifications.push_back(cls);
 
-    list.objects.push_back(obj);
+    if (list.header.frame_id != "unset") list.objects.push_back(obj);
   }
   obj_publisher_->publish(list);
 }
