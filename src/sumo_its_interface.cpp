@@ -217,7 +217,7 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     perception_msgs::msg::Object obj;
 
     // initialize everything in obj.state, set model_id, clear history & preds
-    perception_msgs::object_access::initializeState(obj, perception_msgs::msg::ISACTR::MODEL_ID);
+    perception_msgs::object_access::initializeState(obj, perception_msgs::msg::ISCACTR::MODEL_ID);
 
     // set header on state
     obj.state.header.stamp = rostime;
@@ -230,6 +230,7 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     // get raw values from sumo and set them
     auto pos = libsumo::Vehicle::getPosition(id);
     auto speed = libsumo::Vehicle::getSpeed(id);
+    auto type = libsumo::Vehicle::getVehicleClass(id);
 
     double angle_rad = -(libsumo::Vehicle::getAngle(id) - 90.0) * M_PI / 180.0;
 
