@@ -194,7 +194,7 @@ perception_msgs::msg::ObjectClassification classifySumoVehicleType(
   } else if (sumo_type == "tram" || sumo_type == "rail") {
     cls.type = OC::TRAIN;
   } else if (sumo_type == "default"   || sumo_type == "emergency") {
-    cls.type = OC::CAR_UNION; // assumption that default and emergency types are most likely cars
+    cls.type = OC::CAR; // assumption that default and emergency types are most likely cars
   } else {
     cls.type = OC::UNKNOWN;
   }
@@ -221,7 +221,7 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
 
     // set header on state
     obj.state.header.stamp = rostime;
-    obj.state.header.frame_id = "map";
+    obj.state.header.frame_id = "unset";
 
     // lifetime ID & existence
     obj.id = std::hash<std::string>{}(id);
