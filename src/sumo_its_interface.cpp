@@ -196,7 +196,9 @@ perception_msgs::msg::ObjectClassification classifySumoVehicleType(
   cls.probability = 1.0;
 
   // the default SUMO types are defined in https://sumo.dlr.de/docs/Vehicle_Type_Parameter_Defaults.html
-  if (sumo_type == "bus" || sumo_type == "coach") {
+  if (sumo_type == "car" || sumo_type.empty() || sumo_type == "DEFAULT_VTYPE" || sumo_type == "default"   || sumo_type == "emergency") {
+    cls.type = OC::CAR; // assumption that empty, default and emergency types are most likely cars
+  } else if (sumo_type == "bus" || sumo_type == "coach") {
     cls.type = OC::BUS;
   } else if (sumo_type == "truck") {
     cls.type = OC::TRUCK;
@@ -210,8 +212,6 @@ perception_msgs::msg::ObjectClassification classifySumoVehicleType(
     cls.type = OC::BICYCLE;
   } else if (sumo_type == "tram" || sumo_type == "rail") {
     cls.type = OC::TRAIN;
-  } else if (sumo_type.empty() || sumo_type == "DEFAULT_VTYPE" || sumo_type == "default"   || sumo_type == "emergency") {
-    cls.type = OC::CAR; // assumption that empty, default and emergency types are most likely cars
   } else {
     cls.type = OC::UNKNOWN;
   }
