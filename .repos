@@ -6,4 +6,4 @@ repositories:
   ackermann_msgs:
     type: git
     url: https://github.com/ros-drivers/ackermann_msgs.git
-    version: main
+    version: ros2
