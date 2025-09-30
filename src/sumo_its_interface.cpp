@@ -15,6 +15,12 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("sim_step", sim_step_, "step size for SUMO simulation", false);
   this->declareAndLoadParameter("sumo_config_file", sumo_config_file_, "path to SUMO configuration file", false);
   this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list");
+  this->declareAndLoadParameter("target_frame_id", target_frame_id_, "target frame ID");
+  this->declareAndLoadParameter("target_frame_origin_utm_x", target_frame_origin_utm_x_, "target frame origin UTM x coordinate", false);
+  this->declareAndLoadParameter("target_frame_origin_utm_y", target_frame_origin_utm_y_, "target frame origin UTM y coordinate", false);
+  this->declareAndLoadParameter("target_frame_origin_yaw", target_frame_origin_yaw_, "target frame origin yaw in degrees", false);
+  this->declareAndLoadParameter("target_frame_utm_zone", target_frame_utm_zone_, "target frame UTM zone", false);
+  this->declareAndLoadParameter("target_frame_utm_northp", target_frame_utm_northp_, "target frame UTM north/south hemisphere", false);
   this->setup();
 }
 
@@ -150,6 +156,17 @@ void SumoItsInterface::setup() {
 
   // timer for repeatedly invoking a callback
   sim_timer_ = this->create_wall_timer(std::chrono::duration<double>(sim_step_ / rt_factor_), std::bind(&SumoItsInterface::simCallback, this));
+
+  // target frame configuration
+  if (!target_frame_id_.empty()) {
+    yaw_offset_rad_ = target_frame_origin_yaw_ * M_PI / 180.0;
+    cos_yaw_ = std::cos(yaw_offset_rad_);
+    sin_yaw_ = std::sin(yaw_offset_rad_);
+    use_target_frame_ = true;
+    RCLCPP_INFO(this->get_logger(),"Publishing object-list in '%s' frame (origin %.8f, %.8f, yaw %.2f [°])", 
+                target_frame_id_.c_str(), target_frame_origin_utm_x_, target_frame_origin_utm_y_, target_frame_origin_yaw_);
+    }
+  
 }
 
 void SumoItsInterface::simCallback() {
@@ -206,12 +223,9 @@ perception_msgs::msg::ObjectClassification classifySumoVehicleType(
 void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) {
   perception_msgs::msg::ObjectList list;
   list.header.stamp = rostime;
-  list.header.frame_id = "unset";
+  list.header.frame_id = use_target_frame_ ? target_frame_id_ : "unset";
 
   auto vehicles = libsumo::Vehicle::getIDList();
-  // Static variables to store initial UTM zone and hemisphere
-  static int initial_zone = -1;
-  static bool initial_northp = true;
 
   for (const auto &id : vehicles) {
     perception_msgs::msg::Object obj;
@@ -230,8 +244,6 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     // get raw values from sumo and set them
     auto pos = libsumo::Vehicle::getPosition(id);
     auto speed = libsumo::Vehicle::getSpeed(id);
-    auto type = libsumo::Vehicle::getVehicleClass(id);
-
     double angle_rad = -(libsumo::Vehicle::getAngle(id) - 90.0) * M_PI / 180.0;
 
     auto geo_pos = libsumo::Simulation::convertGeo(pos.x, pos.y);
@@ -244,30 +256,51 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     perception_msgs::object_access::setWidth(obj, width);
     perception_msgs::object_access::setHeight(obj, height);
 
-    double utm_x, utm_y;
-    int zone;
-    bool northp;
+    double raw_utm_x, raw_utm_y;
+    int current_zone;
+    bool current_northp;
     double conv_angle;
     double k;
-    GeographicLib::UTMUPS::Forward(geo_pos.y, geo_pos.x, zone, northp, utm_x, utm_y, conv_angle, k);
+    GeographicLib::UTMUPS::Forward(geo_pos.y, geo_pos.x, current_zone, current_northp, raw_utm_x, raw_utm_y, conv_angle, k);
 
-    // Set frame_id only if unset, otherwise check for zone/hemisphere change
-    if (list.header.frame_id == "unset") {
-      std::ostringstream frame_id_stream;
-      frame_id_stream << "utm_" << zone << (northp ? "N" : "S");
-      list.header.frame_id = frame_id_stream.str();
-      initial_zone = zone;
-      initial_northp = northp;
-    } else {
-      if (zone != initial_zone || northp != initial_northp) {
-        RCLCPP_ERROR_STREAM(this->get_logger(), "UTM zone or hemisphere changed for vehicle " << id << ": was UTM_" << initial_zone << (initial_northp ? "N" : "S") << ", now UTM_" << zone << (northp ? "N" : "S"));
+    if (use_target_frame_) {
+      if (current_zone != target_frame_utm_zone_ || current_northp != target_frame_utm_northp_) {
+        RCLCPP_ERROR_STREAM(this->get_logger(), "Vehicle " << id << " is in UTM zone " << current_zone << (current_northp ? "N" : "S") << ", which does not match target frame zone " << target_frame_utm_zone_ << (target_frame_utm_northp_ ? "N" : "S"));
+        continue;
       }
+      // apply translation
+      double relative_x = raw_utm_x - target_frame_origin_utm_x_;
+      double relative_y = raw_utm_y - target_frame_origin_utm_y_;
+      // apply rotation
+      double target_frame_x = cos_yaw_ * relative_x + sin_yaw_ * relative_y;
+      double target_frame_y = -sin_yaw_ * relative_x + cos_yaw_ * relative_y;
+
+      perception_msgs::object_access::setX(obj, target_frame_x);
+      perception_msgs::object_access::setY(obj, target_frame_y);
+      perception_msgs::object_access::setYaw(obj, angle_rad - yaw_offset_rad_);
+    }
+    else {
+      // set frame_id only if unset, otherwise check for zone/hemisphere change
+      if (list.header.frame_id == "unset") {
+        std::ostringstream frame_id_stream;
+        frame_id_stream << "utm_" << current_zone << (current_northp ? "N" : "S");
+        list.header.frame_id = frame_id_stream.str();
+        initial_zone_ = current_zone;
+        initial_northp_ = current_northp;
+      } else {
+        if (current_zone != initial_zone_ || current_northp != initial_northp_) {
+          RCLCPP_ERROR_STREAM(this->get_logger(), "UTM zone or hemisphere changed for vehicle " << id << ": was UTM_" << initial_zone_ << (initial_northp_ ? "N" : "S") << ", now UTM_" << current_zone << (current_northp ? "N" : "S"));
+        }
+      }
+      perception_msgs::object_access::setX(obj, raw_utm_x);
+      perception_msgs::object_access::setY(obj, raw_utm_y);
+      perception_msgs::object_access::setYaw(obj, angle_rad);
     }
 
-    perception_msgs::object_access::setX(obj, utm_x);
-    perception_msgs::object_access::setY(obj, utm_y);
-    perception_msgs::object_access::setYaw(obj, angle_rad);
     perception_msgs::object_access::setVelLon(obj, speed);
+
+    // classify vehicle type
+    auto type = libsumo::Vehicle::getTypeID(id);
     auto cls = sumo_its_interface::classifySumoVehicleType(type);
     obj.state.classifications.push_back(cls);
 
