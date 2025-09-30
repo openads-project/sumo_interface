@@ -10,3 +10,11 @@
 
     # ROS Interface settings
     objects_frequency: 10.0
+
+    # Optional target frame settings
+    target_frame_id: ""
+    target_frame_origin_utm_x: 0.0
+    target_frame_origin_utm_y: 0.0
+    target_frame_origin_yaw: 0.0
+    target_frame_utm_zone: 0
+    target_frame_utm_northp: true

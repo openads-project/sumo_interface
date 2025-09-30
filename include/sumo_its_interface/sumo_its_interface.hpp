@@ -107,12 +107,27 @@ class SumoItsInterface : public rclcpp::Node {
    */
   rclcpp::TimerBase::SharedPtr sim_timer_;
 
+  // Frame configuration variables
+  bool use_target_frame_ = false;
+  double yaw_offset_rad_ = 0.0;
+  double cos_yaw_ = 1.0;
+  double sin_yaw_ = 0.0;
+  int initial_zone_ = -1;
+  bool initial_northp_ = true;
+
   // parameters
   bool headless_mode_ = false;
   double sim_step_ = 0.1;
   double rt_factor_ = 1.0;
   double obj_freq_ = 1.0;
   std::string sumo_config_file_ = "/docker-ros/additional-files/example/sumo.sumocfg";
+  std::string target_frame_id_ = "";
+  double target_frame_origin_utm_x_ = 0.0;
+  double target_frame_origin_utm_y_ = 0.0;
+  double target_frame_origin_yaw_ = 0.0;
+  int target_frame_utm_zone_ = 0;
+  bool target_frame_utm_northp_ = true;
+
 };
 
 

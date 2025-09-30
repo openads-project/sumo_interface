@@ -14,9 +14,10 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <depend>rclcpp</depend>
-  <depend>perception_msgs</depend>
+  <depend>geographiclib</depend>
   <depend>perception_msgs_utils</depend>
+  <depend>perception_msgs</depend>
+  <depend>rclcpp</depend>
 
   <export>
     <build_type>ament_cmake</build_type>
