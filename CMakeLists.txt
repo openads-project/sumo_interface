@@ -14,6 +14,9 @@ find_package(GeographicLib REQUIRED)
 find_package(perception_msgs REQUIRED)
 find_package(perception_msgs_utils REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(ackermann_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
 
 set(TARGET_NAME sumo_its_interface)
 
@@ -26,6 +29,9 @@ target_include_directories(${TARGET_NAME} PUBLIC
 target_compile_features(${TARGET_NAME} PUBLIC c_std_99 cxx_std_17)
 
 ament_target_dependencies(${TARGET_NAME}
+  ackermann_msgs
+  geometry_msgs
+  nav_msgs
   rclcpp
   perception_msgs
   perception_msgs_utils

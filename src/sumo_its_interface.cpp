@@ -1,8 +1,26 @@
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <functional>
+#include <limits>
 
 #include <sumo_its_interface/sumo_its_interface.hpp>
 #include <GeographicLib/UTMUPS.hpp>
+#include <geometry_msgs/msg/quaternion.hpp>
+
+
+namespace {
+
+geometry_msgs::msg::Quaternion yawToQuaternion(double yaw) {
+  geometry_msgs::msg::Quaternion q;
+  q.x = 0.0;
+  q.y = 0.0;
+  q.z = std::sin(0.5 * yaw);
+  q.w = std::cos(0.5 * yaw);
+  return q;
+}
+
+}  // namespace
 
 
 namespace sumo_its_interface {
@@ -21,6 +39,21 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("target_frame_origin_yaw", target_frame_origin_yaw_, "target frame origin yaw in degrees", false);
   this->declareAndLoadParameter("target_frame_utm_zone", target_frame_utm_zone_, "target frame UTM zone", false);
   this->declareAndLoadParameter("target_frame_utm_northp", target_frame_utm_northp_, "target frame UTM north/south hemisphere", false);
+  this->declareAndLoadParameter("enable_ego_vehicle", enable_ego_vehicle_, "enable a controllable ego vehicle", false);
+  this->declareAndLoadParameter("ego_vehicle_id", ego_vehicle_id_, "unique SUMO ID used for the ego vehicle", false);
+  this->declareAndLoadParameter("ego_vehicle_type", ego_vehicle_type_, "SUMO vehicle type for the ego vehicle", false);
+  this->declareAndLoadParameter("ego_spawn_lane_id", ego_spawn_lane_id_, "Lane identifier used to spawn the ego vehicle", false);
+  this->declareAndLoadParameter("ego_spawn_position", ego_spawn_position_, "Longitudinal position (m) for the ego spawn location on the lane", false);
+  this->declareAndLoadParameter("ego_spawn_speed", ego_spawn_speed_, "Initial ego vehicle speed in m/s", false);
+  this->declareAndLoadParameter("ego_route_edges", ego_route_edges_, "List of edges used to build the ego vehicle route", false);
+  this->declareAndLoadParameter("ego_lane_change_steering_threshold_deg", ego_lane_change_threshold_deg_, "Steering angle threshold in degrees that triggers a SUMO lane change", false);
+  this->declareAndLoadParameter("ego_lane_change_duration", ego_lane_change_duration_, "Duration of SUMO lane change manoeuvres in seconds", false);
+
+  ego_lane_change_threshold_rad_ = ego_lane_change_threshold_deg_ * DEG_TO_RAD;
+  ego_target_speed_ = std::max(0.0, ego_spawn_speed_);
+  ego_target_steering_ = 0.0;
+  ego_target_accel_ = std::numeric_limits<double>::quiet_NaN();
+  last_ego_command_time_ = this->get_clock()->now();
   this->setup();
 }
 
@@ -167,6 +200,13 @@ void SumoItsInterface::setup() {
                 target_frame_id_.c_str(), target_frame_origin_utm_x_, target_frame_origin_utm_y_, target_frame_origin_yaw_);
     }
   
+  if (enable_ego_vehicle_) {
+    ego_state_pub_ = this->create_publisher<nav_msgs::msg::Odometry>("~/ego/odometry", 10);
+    ego_control_sub_ = this->create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
+      "~/ego/control", 10,
+      std::bind(&SumoItsInterface::handleEgoControl, this, std::placeholders::_1));
+    initEgoVehicle();
+  }
 }
 
 void SumoItsInterface::simCallback() {
@@ -184,7 +224,210 @@ void SumoItsInterface::simCallback() {
   }
 
   // step SUMO simulation
+  applyEgoControl();
   libsumo::Simulation::step();
+}
+
+
+void SumoItsInterface::initEgoVehicle() {
+  if (!enable_ego_vehicle_) {
+    return;
+  }
+
+  if (ego_spawned_) {
+    return;
+  }
+
+  std::vector<std::string> route_edges = ego_route_edges_;
+  if (route_edges.empty()) {
+    if (!ego_spawn_lane_id_.empty()) {
+      try {
+        route_edges.push_back(libsumo::Lane::getEdgeID(ego_spawn_lane_id_));
+      } catch (const libsumo::TraCIException & ex) {
+        RCLCPP_ERROR(this->get_logger(), "Unable to derive ego route from lane '%s': %s",
+                     ego_spawn_lane_id_.c_str(), ex.what());
+        return;
+      }
+    }
+  }
+
+  if (route_edges.empty()) {
+    RCLCPP_ERROR(this->get_logger(),
+                 "Cannot spawn ego vehicle '%s': please set 'ego_route_edges' or 'ego_spawn_lane_id'",
+                 ego_vehicle_id_.c_str());
+    return;
+  }
+
+  const std::string route_id = ego_vehicle_id_ + "_route";
+  try {
+    const auto route_ids = libsumo::Route::getIDList();
+    if (std::find(route_ids.begin(), route_ids.end(), route_id) == route_ids.end()) {
+      libsumo::Route::add(route_id, route_edges);
+      RCLCPP_INFO(this->get_logger(), "Created ego route '%s' with %zu edges", route_id.c_str(), route_edges.size());
+    }
+  } catch (const libsumo::TraCIException & ex) {
+    RCLCPP_ERROR(this->get_logger(), "Failed to create ego route '%s': %s", route_id.c_str(), ex.what());
+    return;
+  }
+
+  try {
+    const auto vehicle_ids = libsumo::Vehicle::getIDList();
+    if (std::find(vehicle_ids.begin(), vehicle_ids.end(), ego_vehicle_id_) != vehicle_ids.end()) {
+      RCLCPP_WARN(this->get_logger(), "Ego vehicle '%s' already present in SUMO network, reusing existing instance",
+                  ego_vehicle_id_.c_str());
+      ego_spawned_ = true;
+      return;
+    }
+
+    const std::string depart_pos = std::to_string(std::max(0.0, ego_spawn_position_));
+    const std::string depart_speed = std::to_string(std::max(0.0, ego_spawn_speed_));
+    libsumo::Vehicle::add(ego_vehicle_id_, route_id, ego_vehicle_type_, "now", "best", depart_pos, depart_speed);
+
+    if (!ego_spawn_lane_id_.empty()) {
+      try {
+        libsumo::Vehicle::moveTo(ego_vehicle_id_, ego_spawn_lane_id_, std::max(0.0, ego_spawn_position_));
+      } catch (const libsumo::TraCIException & ex) {
+        RCLCPP_WARN(this->get_logger(), "Failed to move ego vehicle '%s' to lane '%s': %s",
+                    ego_vehicle_id_.c_str(), ego_spawn_lane_id_.c_str(), ex.what());
+      }
+    }
+
+    libsumo::Vehicle::setSpeedMode(ego_vehicle_id_, 0);
+    libsumo::Vehicle::setLaneChangeMode(ego_vehicle_id_, 0);
+    libsumo::Vehicle::setSpeed(ego_vehicle_id_, std::max(0.0, ego_spawn_speed_));
+
+    ego_target_speed_ = std::max(0.0, ego_spawn_speed_);
+    ego_target_steering_ = 0.0;
+    ego_target_accel_ = std::numeric_limits<double>::quiet_NaN();
+    last_ego_command_time_ = this->get_clock()->now();
+    ego_spawned_ = true;
+
+    RCLCPP_INFO(this->get_logger(), "Spawned ego vehicle '%s' (route '%s', lane '%s', position %.2f m)",
+                ego_vehicle_id_.c_str(), route_id.c_str(),
+                ego_spawn_lane_id_.empty() ? "<automatic>" : ego_spawn_lane_id_.c_str(),
+                ego_spawn_position_);
+  } catch (const libsumo::TraCIException & ex) {
+    RCLCPP_ERROR(this->get_logger(), "Failed to spawn ego vehicle '%s': %s", ego_vehicle_id_.c_str(), ex.what());
+  }
+}
+
+
+void SumoItsInterface::handleEgoControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg) {
+  if (!enable_ego_vehicle_) {
+    return;
+  }
+
+  if (!ego_spawned_) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                         "Received ego control command before vehicle spawn");
+  }
+
+  std::lock_guard<std::mutex> lock(ego_command_mutex_);
+  ego_target_speed_ = msg->drive.speed;
+  ego_target_accel_ = msg->drive.acceleration;
+  ego_target_steering_ = msg->drive.steering_angle;
+  last_ego_command_time_ = this->get_clock()->now();
+}
+
+
+void SumoItsInterface::applyEgoControl() {
+  if (!enable_ego_vehicle_ || !ego_spawned_) {
+    return;
+  }
+
+  std::lock_guard<std::mutex> lock(ego_command_mutex_);
+
+  const double speed_command = std::max(0.0, ego_target_speed_);
+  try {
+    libsumo::Vehicle::setSpeed(ego_vehicle_id_, speed_command);
+
+    if (!std::isnan(ego_target_accel_)) {
+      libsumo::Vehicle::setAcceleration(ego_vehicle_id_, ego_target_accel_, sim_step_);
+    }
+
+    if (std::abs(ego_target_steering_) > ego_lane_change_threshold_rad_) {
+      const std::string edge_id = libsumo::Vehicle::getRoadID(ego_vehicle_id_);
+      if (!edge_id.empty() && edge_id[0] != ':') {
+        const int lane_count = libsumo::Edge::getLaneNumber(edge_id);
+        int current_index = libsumo::Vehicle::getLaneIndex(ego_vehicle_id_);
+        int desired_index = current_index;
+        if (ego_target_steering_ > 0.0) {
+          desired_index = std::max(0, current_index - 1);
+        } else {
+          desired_index = std::min(lane_count - 1, current_index + 1);
+        }
+        if (desired_index != current_index) {
+          libsumo::Vehicle::changeLane(ego_vehicle_id_, desired_index, ego_lane_change_duration_);
+        }
+      }
+    }
+  } catch (const libsumo::TraCIException & ex) {
+    RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+                          "Failed to apply ego control: %s", ex.what());
+  }
+}
+
+
+void SumoItsInterface::publishEgoState(const builtin_interfaces::msg::Time & rostime) {
+  if (!enable_ego_vehicle_ || !ego_spawned_ || ego_state_pub_ == nullptr) {
+    return;
+  }
+
+  try {
+    auto vehicle_ids = libsumo::Vehicle::getIDList();
+    if (std::find(vehicle_ids.begin(), vehicle_ids.end(), ego_vehicle_id_) == vehicle_ids.end()) {
+      return;
+    }
+
+    auto pos = libsumo::Vehicle::getPosition(ego_vehicle_id_);
+    auto speed = libsumo::Vehicle::getSpeed(ego_vehicle_id_);
+    double angle_rad = -(libsumo::Vehicle::getAngle(ego_vehicle_id_) - 90.0) * M_PI / 180.0;
+    auto geo_pos = libsumo::Simulation::convertGeo(pos.x, pos.y);
+
+    double raw_utm_x, raw_utm_y;
+    int current_zone;
+    bool current_northp;
+    double conv_angle;
+    double k;
+    GeographicLib::UTMUPS::Forward(geo_pos.y, geo_pos.x, current_zone, current_northp, raw_utm_x, raw_utm_y, conv_angle, k);
+
+    nav_msgs::msg::Odometry odom;
+    odom.header.stamp = rostime;
+    odom.child_frame_id = ego_vehicle_id_;
+
+    if (use_target_frame_) {
+      double relative_x = raw_utm_x - target_frame_origin_utm_x_;
+      double relative_y = raw_utm_y - target_frame_origin_utm_y_;
+      double target_frame_x = cos_yaw_ * relative_x + sin_yaw_ * relative_y;
+      double target_frame_y = -sin_yaw_ * relative_x + cos_yaw_ * relative_y;
+      odom.header.frame_id = target_frame_id_;
+      odom.pose.pose.position.x = target_frame_x;
+      odom.pose.pose.position.y = target_frame_y;
+      odom.pose.pose.orientation = yawToQuaternion(angle_rad - yaw_offset_rad_);
+    } else {
+      if (initial_zone_ == -1) {
+        initial_zone_ = current_zone;
+        initial_northp_ = current_northp;
+      }
+      odom.header.frame_id = "utm_" + std::to_string(initial_zone_) + (initial_northp_ ? "N" : "S");
+      odom.pose.pose.position.x = raw_utm_x;
+      odom.pose.pose.position.y = raw_utm_y;
+      odom.pose.pose.orientation = yawToQuaternion(angle_rad);
+    }
+
+    odom.pose.pose.position.z = 0.0;
+    odom.twist.twist.linear.x = speed;
+    odom.twist.twist.linear.y = 0.0;
+    odom.twist.twist.linear.z = 0.0;
+    odom.twist.twist.angular.x = 0.0;
+    odom.twist.twist.angular.y = 0.0;
+    odom.twist.twist.angular.z = 0.0;
+
+    ego_state_pub_->publish(odom);
+  } catch (const libsumo::TraCIException & ex) {
+    RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+                          "Failed to publish ego state: %s", ex.what());
+  }
 }
 
 
@@ -196,7 +439,7 @@ perception_msgs::msg::ObjectClassification classifySumoVehicleType(
   cls.probability = 1.0;
 
   // the default SUMO types are defined in https://sumo.dlr.de/docs/Vehicle_Type_Parameter_Defaults.html
-  if (sumo_type == "car" || sumo_type.empty() || sumo_type == "DEFAULT_VTYPE" || sumo_type == "default"   || sumo_type == "emergency") {
+  if (sumo_type == "car" || sumo_type.empty() || sumo_type == "DEFAULT_VEHTYPE" || sumo_type == "default"   || sumo_type == "emergency") {
     cls.type = OC::CAR; // assumption that empty, default and emergency types are most likely cars
   } else if (sumo_type == "bus" || sumo_type == "coach") {
     cls.type = OC::BUS;
@@ -301,11 +544,14 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
 
     // classify vehicle type
     auto type = libsumo::Vehicle::getTypeID(id);
+    // RCLCPP_INFO_STREAM(this->get_logger(), "Vehicle " << id << " is of type " << type);
     auto cls = sumo_its_interface::classifySumoVehicleType(type);
+    // RCLCPP_INFO_STREAM(this->get_logger(), "Classified vehicle " << id << " as type " << static_cast<int>(cls.type));
     obj.state.classifications.push_back(cls);
 
     if (list.header.frame_id != "unset") list.objects.push_back(obj);
   }
+  publishEgoState(rostime);
   obj_publisher_->publish(list);
 }
 

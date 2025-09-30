@@ -18,3 +18,14 @@
     target_frame_origin_yaw: 0.0
     target_frame_utm_zone: 0
     target_frame_utm_northp: true
+
+    # ego_vehicle settings
+    enable_ego_vehicle: false
+    ego_vehicle_id: "ego"
+    ego_vehicle_type: "passenger"
+    ego_spawn_lane_id: ""
+    ego_spawn_position: 0.0
+    ego_spawn_speed: 0.0
+    ego_route_edges: []
+    ego_lane_change_steering_threshold_deg: 10.0
+    ego_lane_change_duration: 1.0

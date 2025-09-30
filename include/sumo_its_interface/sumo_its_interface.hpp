@@ -1,11 +1,18 @@
 #pragma once
 
+#include <cmath>
+#include <limits>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
 #define HAVE_LIBSUMOGUI
 #include <libsumo/libsumo.h>
+
+#include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
+#include <nav_msgs/msg/odometry.hpp>
 
 #include <rclcpp/rclcpp.hpp>
 
@@ -77,6 +84,26 @@ class SumoItsInterface : public rclcpp::Node {
    */
   void simCallback();
 
+  /**
+   * @brief Initializes the ego vehicle within the SUMO simulation
+   */
+  void initEgoVehicle();
+
+  /**
+   * @brief Applies the latest ego control command to SUMO
+   */
+  void applyEgoControl();
+
+  /**
+   * @brief Publishes the ego vehicle odometry state
+   */
+  void publishEgoState(const builtin_interfaces::msg::Time & rostime);
+
+  /**
+   * @brief Handles incoming ego control commands
+   */
+  void handleEgoControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg);
+
  private:
   /**
    * @brief Publishes the object list
@@ -99,11 +126,17 @@ class SumoItsInterface : public rclcpp::Node {
    */
   rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_publisher_;
   rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr obj_publisher_;
+  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr ego_state_pub_;
 
   /**
    * @brief Timer
    */
   rclcpp::TimerBase::SharedPtr sim_timer_;
+
+  /**
+   * @brief Subscription for ego control commands
+   */
+  rclcpp::Subscription<ackermann_msgs::msg::AckermannDriveStamped>::SharedPtr ego_control_sub_;
 
   /**
    * @brief SUMO -> perception_msgs/msg/ObjectClassification
@@ -130,6 +163,27 @@ class SumoItsInterface : public rclcpp::Node {
   double target_frame_origin_yaw_ = 0.0;
   int target_frame_utm_zone_ = 0;
   bool target_frame_utm_northp_ = true;
+
+  // Ego vehicle configuration and state
+  static constexpr double DEG_TO_RAD = 3.14159265358979323846 / 180.0;
+
+  bool enable_ego_vehicle_ = false;
+  bool ego_spawned_ = false;
+  std::string ego_vehicle_id_ = "ego";
+  std::string ego_vehicle_type_ = "passenger";
+  std::string ego_spawn_lane_id_ = "";
+  double ego_spawn_position_ = 0.0;
+  double ego_spawn_speed_ = 0.0;
+  std::vector<std::string> ego_route_edges_;
+  double ego_lane_change_threshold_deg_ = 10.0;
+  double ego_lane_change_threshold_rad_ = ego_lane_change_threshold_deg_ * DEG_TO_RAD;
+  double ego_lane_change_duration_ = 1.0;
+
+  std::mutex ego_command_mutex_;
+  double ego_target_speed_ = 0.0;
+  double ego_target_accel_ = std::numeric_limits<double>::quiet_NaN();
+  double ego_target_steering_ = 0.0;
+  rclcpp::Time last_ego_command_time_;
 
 };
 

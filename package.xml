@@ -17,6 +17,9 @@
   <depend>geographiclib</depend>
   <depend>perception_msgs_utils</depend>
   <depend>perception_msgs</depend>
+  <depend>ackermann_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
   <depend>rclcpp</depend>
 
   <export>
