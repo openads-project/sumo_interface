@@ -1,6 +1,9 @@
 #pragma once
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -18,6 +21,8 @@
 
 #include <rosgraph_msgs/msg/clock.hpp>
 #include <perception_msgs_utils/object_access.hpp>
+
+#include <GeographicLib/UTMUPS.hpp>
 
 
 namespace sumo_its_interface {
@@ -138,11 +143,6 @@ class SumoItsInterface : public rclcpp::Node {
    */
   rclcpp::Subscription<ackermann_msgs::msg::AckermannDriveStamped>::SharedPtr ego_control_sub_;
 
-  /**
-   * @brief SUMO -> perception_msgs/msg/ObjectClassification
-   */
-  perception_msgs::msg::ObjectClassification classifySumoVehicleType(const std::string & sumo_type);
-
   // Frame configuration variables
   bool use_target_frame_ = false;
   double yaw_offset_rad_ = 0.0;
@@ -165,25 +165,26 @@ class SumoItsInterface : public rclcpp::Node {
   bool target_frame_utm_northp_ = true;
 
   // Ego vehicle configuration and state
-  static constexpr double DEG_TO_RAD = 3.14159265358979323846 / 180.0;
-
   bool enable_ego_vehicle_ = false;
   bool ego_spawned_ = false;
   std::string ego_vehicle_id_ = "ego";
-  std::string ego_vehicle_type_ = "passenger";
+  std::string ego_vehicle_type_ = "car";
   std::string ego_spawn_lane_id_ = "";
+  std::string ego_control_topic_ = "~/ego/control";
   double ego_spawn_position_ = 0.0;
   double ego_spawn_speed_ = 0.0;
-  std::vector<std::string> ego_route_edges_;
-  double ego_lane_change_threshold_deg_ = 10.0;
-  double ego_lane_change_threshold_rad_ = ego_lane_change_threshold_deg_ * DEG_TO_RAD;
-  double ego_lane_change_duration_ = 1.0;
+  double ego_wheelbase_ = 2.7;
 
   std::mutex ego_command_mutex_;
   double ego_target_speed_ = 0.0;
   double ego_target_accel_ = std::numeric_limits<double>::quiet_NaN();
   double ego_target_steering_ = 0.0;
   rclcpp::Time last_ego_command_time_;
+  double ego_current_speed_ = 0.0;
+  double ego_pose_x_ = 0.0;
+  double ego_pose_y_ = 0.0;
+  double ego_pose_yaw_ = 0.0;
+  bool ego_pose_initialized_ = false;
 
 };
 
