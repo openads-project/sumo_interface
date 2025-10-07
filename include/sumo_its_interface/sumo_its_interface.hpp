@@ -15,11 +15,11 @@
 #include <libsumo/libsumo.h>
 
 #include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
-#include <nav_msgs/msg/odometry.hpp>
 
 #include <rclcpp/rclcpp.hpp>
 
 #include <rosgraph_msgs/msg/clock.hpp>
+#include <perception_msgs/msg/ego_data.hpp>
 #include <perception_msgs_utils/object_access.hpp>
 
 #include <GeographicLib/UTMUPS.hpp>
@@ -102,7 +102,7 @@ class SumoItsInterface : public rclcpp::Node {
   /**
    * @brief Publishes the ego vehicle odometry state
    */
-  void publishEgoState(const builtin_interfaces::msg::Time & rostime);
+  void publishEgoData(const builtin_interfaces::msg::Time & rostime);
 
   /**
    * @brief Handles incoming ego control commands
@@ -131,7 +131,7 @@ class SumoItsInterface : public rclcpp::Node {
    */
   rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_publisher_;
   rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr obj_publisher_;
-  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr ego_state_pub_;
+  rclcpp::Publisher<perception_msgs::msg::EgoData>::SharedPtr ego_data_pub_;
 
   /**
    * @brief Timer
@@ -171,9 +171,13 @@ class SumoItsInterface : public rclcpp::Node {
   std::string ego_vehicle_type_ = "car";
   std::string ego_spawn_lane_id_ = "";
   std::string ego_control_topic_ = "~/ego/control";
+  std::string ego_data_topic_ = "~/ego_data";
   double ego_spawn_position_ = 0.0;
   double ego_spawn_speed_ = 0.0;
   double ego_wheelbase_ = 2.7;
+  double ego_vehicle_length_ = -1.0; //-1.0 means use vehicle type default
+  double ego_vehicle_width_ = -1.0;  //-1.0 means use vehicle type default
+  double ego_vehicle_height_ = -1.0; //-1.0 means use vehicle type default
 
   std::mutex ego_command_mutex_;
   double ego_target_speed_ = 0.0;
