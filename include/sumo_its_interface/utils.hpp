@@ -1,0 +1,86 @@
+#pragma once
+
+#include <cmath>
+#include <optional>
+#include <string>
+
+#include <GeographicLib/UTMUPS.hpp>
+
+#include <libsumo/libsumo.h>
+
+#include <rclcpp/rclcpp.hpp>
+
+#include <perception_msgs/msg/object_classification.hpp>
+
+namespace sumo_its_interface::utils {
+
+/// Helper conversion between SUMO and standard conventions.
+double sumoAngleToYaw(double sumo_angle_deg);
+
+double yawToSumoAngle(double yaw_rad);
+
+double wrapToPi(double angle);
+
+struct TargetFrameConfig {
+  bool enabled = false;
+  std::string frame_id;
+  double origin_utm_x = 0.0;
+  double origin_utm_y = 0.0;
+  double yaw_offset_rad = 0.0;  // rotation from global UTM frame to target frame
+  double cos_yaw = 1.0;
+  double sin_yaw = 0.0;
+  int utm_zone = 0;
+  bool utm_northp = true;
+};
+
+struct EgoFrameConfig {
+  bool enabled = false;
+  double x = 0.0;
+  double y = 0.0;
+  double yaw = 0.0;
+};
+
+struct TransformResult {
+  bool success = false;
+  double x = 0.0;
+  double y = 0.0;
+  double yaw = 0.0;
+  std::string frame_id;
+};
+
+struct UtmTrackingState {
+  int initial_zone = -1;
+  bool initial_northp = true;
+};
+
+TargetFrameConfig createTargetFrameConfig(bool enabled,
+                                          const std::string &frame_id,
+                                          double origin_utm_x,
+                                          double origin_utm_y,
+                                          double yaw_deg,
+                                          int utm_zone,
+                                          bool utm_northp);
+
+/// Projects SUMO cartesian coordinates to the appropriate output frame.
+TransformResult transformToFrame(double sumo_x,
+                                 double sumo_y,
+                                 double angle_rad,
+                                 const EgoFrameConfig &ego_config,
+                                 const TargetFrameConfig &target_config,
+                                 std::string &frame_id,
+                                 UtmTrackingState &utm_state,
+                                 const rclcpp::Logger &logger,
+                                 const std::string &object_id);
+
+bool withinRadius(const EgoFrameConfig &ego_config,
+                  double sumo_x,
+                  double sumo_y,
+                  double radius);
+
+bool isInternalEdge(const std::string &edge_id);
+
+std::optional<std::string> resolveToNonInternalLane(const std::string &lane_id);
+
+perception_msgs::msg::ObjectClassification classifySumoVehicleType(const std::string &sumo_type);
+
+}  // namespace sumo_its_interface::utils

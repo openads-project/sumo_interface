@@ -20,7 +20,10 @@ find_package(nav_msgs REQUIRED)
 
 set(TARGET_NAME sumo_its_interface)
 
-add_executable(${TARGET_NAME} src/sumo_its_interface.cpp)
+add_executable(${TARGET_NAME}
+  src/sumo_its_interface.cpp
+  src/utils.cpp
+)
 
 target_include_directories(${TARGET_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -46,6 +49,11 @@ target_link_libraries(${TARGET_NAME}
 install(TARGETS ${TARGET_NAME}
   DESTINATION lib/${PROJECT_NAME}
 )
+
+add_executable(constant_teleop src/constant_teleop.cpp)
+ament_target_dependencies(constant_teleop rclcpp ackermann_msgs)
+install(TARGETS constant_teleop DESTINATION lib/${PROJECT_NAME})
+
 
 install(DIRECTORY launch
   DESTINATION share/${PROJECT_NAME}

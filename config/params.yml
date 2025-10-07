@@ -11,14 +11,6 @@
     # ROS Interface settings
     objects_frequency: 10.0
 
-    # Optional target frame settings
-    target_frame_id: ""
-    target_frame_origin_utm_x: 0.0
-    target_frame_origin_utm_y: 0.0
-    target_frame_origin_yaw: 0.0
-    target_frame_utm_zone: 0
-    target_frame_utm_northp: true
-
     # ego_vehicle settings
     enable_ego_vehicle: false
     ego_vehicle_id: "ego"
@@ -29,6 +21,15 @@
     ego_wheelbase: 2.7
     ego_control_topic: "~/ego_control"
     ego_data_topic: "~/ego_data"
-    ego_vehicle_length: -1.0  # if negative takes sumo default length of 5.0
-    ego_vehicle_width: -1.0   # if negative takes sumo default width of 1.8
-    ego_vehicle_height: -1.0  # if negative takes sumo default height of 1.5
+    ego_vehicle_length: -1.0    # if negative takes sumo default length of 5.0
+    ego_vehicle_width: -1.0     # if negative takes sumo default width of 1.8
+    ego_vehicle_height: -1.0    # if negative takes sumo default height of 1.5
+    object_filter_radius: 20.0  # if negative, no filtering
+
+    # Optional target frame settings
+    target_frame_id: ""
+    target_frame_origin_utm_x: 0.0
+    target_frame_origin_utm_y: 0.0
+    target_frame_origin_yaw: 0.0
+    target_frame_utm_zone: 0
+    target_frame_utm_northp: true

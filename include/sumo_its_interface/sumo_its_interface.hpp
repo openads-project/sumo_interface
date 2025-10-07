@@ -22,6 +22,8 @@
 #include <perception_msgs/msg/ego_data.hpp>
 #include <perception_msgs_utils/object_access.hpp>
 
+#include <sumo_its_interface/utils.hpp>
+
 #include <GeographicLib/UTMUPS.hpp>
 
 
@@ -144,19 +146,18 @@ class SumoItsInterface : public rclcpp::Node {
   rclcpp::Subscription<ackermann_msgs::msg::AckermannDriveStamped>::SharedPtr ego_control_sub_;
 
   // Frame configuration variables
-  bool use_target_frame_ = false;
-  double yaw_offset_rad_ = 0.0;
-  double cos_yaw_ = 1.0;
-  double sin_yaw_ = 0.0;
+  utils::TargetFrameConfig target_frame_config_;
   int initial_zone_ = -1;
   bool initial_northp_ = true;
 
-  // parameters
+  // Parameters
   bool headless_mode_ = false;
   double sim_step_ = 0.1;
   double rt_factor_ = 1.0;
   double obj_freq_ = 1.0;
   std::string sumo_config_file_ = "/docker-ros/additional-files/example/sumo.sumocfg";
+
+  // Target frame configuration
   std::string target_frame_id_ = "";
   double target_frame_origin_utm_x_ = 0.0;
   double target_frame_origin_utm_y_ = 0.0;
@@ -175,9 +176,10 @@ class SumoItsInterface : public rclcpp::Node {
   double ego_spawn_position_ = 0.0;
   double ego_spawn_speed_ = 0.0;
   double ego_wheelbase_ = 2.7;
-  double ego_vehicle_length_ = -1.0; //-1.0 means use vehicle type default
-  double ego_vehicle_width_ = -1.0;  //-1.0 means use vehicle type default
-  double ego_vehicle_height_ = -1.0; //-1.0 means use vehicle type default
+  double ego_vehicle_length_ = -1.0;  //-1.0 means use vehicle type default
+  double ego_vehicle_width_ = -1.0;   //-1.0 means use vehicle type default
+  double ego_vehicle_height_ = -1.0;  //-1.0 means use vehicle type default
+  double ego_radius_ = -1.0;          //-1.0 means no filtering
 
   std::mutex ego_command_mutex_;
   double ego_target_speed_ = 0.0;
