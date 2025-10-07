@@ -137,10 +137,7 @@ TransformResult transformToFrame(double sumo_x,
   return result;
 }
 
-bool withinRadius(const EgoFrameConfig &ego_config,
-                  double sumo_x,
-                  double sumo_y,
-                  double radius) {
+bool withinRadius(const EgoFrameConfig &ego_config, double sumo_x, double sumo_y, double radius) {
   if (radius <= 0.0 || !ego_config.enabled) {
     return true;
   }

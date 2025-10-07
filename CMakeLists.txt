@@ -50,11 +50,6 @@ install(TARGETS ${TARGET_NAME}
   DESTINATION lib/${PROJECT_NAME}
 )
 
-add_executable(constant_teleop src/constant_teleop.cpp)
-ament_target_dependencies(constant_teleop rclcpp ackermann_msgs)
-install(TARGETS constant_teleop DESTINATION lib/${PROJECT_NAME})
-
-
 install(DIRECTORY launch
   DESTINATION share/${PROJECT_NAME}
   OPTIONAL
