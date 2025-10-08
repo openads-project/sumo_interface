@@ -24,7 +24,7 @@
     ego_vehicle_length: -1.0    # if negative takes sumo default length of 5.0
     ego_vehicle_width: -1.0     # if negative takes sumo default width of 1.8
     ego_vehicle_height: -1.0    # if negative takes sumo default height of 1.5
-    object_filter_radius: 20.0  # if negative, no filtering
+    ego_radius: 20.0            # if negative, all vehicles are considered
 
     # Optional target frame settings
     target_frame_id: ""
