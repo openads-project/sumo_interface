@@ -1,7 +1,5 @@
 #include <sumo_its_interface/utils.hpp>
 
-#include <utility>
-
 namespace sumo_its_interface::utils {
 
 double sumoAngleToYaw(double sumo_angle_deg) {
@@ -38,8 +36,6 @@ TargetFrameConfig createTargetFrameConfig(bool enabled,
   config.origin_utm_x = origin_utm_x;
   config.origin_utm_y = origin_utm_y;
   config.yaw_offset_rad = yaw_deg * M_PI / 180.0;
-  config.cos_yaw = std::cos(config.yaw_offset_rad);
-  config.sin_yaw = std::sin(config.yaw_offset_rad);
   config.utm_zone = utm_zone;
   config.utm_northp = utm_northp;
   return config;
@@ -62,6 +58,12 @@ UtmCoordinates toUTM(double sumo_x, double sumo_y) {
     geo_pos.x, geo_pos.y, utm.zone, utm.northp, utm.x, utm.y, conv_angle, k);
   return utm;
 }
+
+tf2::Transform make2DTransform(double x, double y, double yaw) {
+  tf2::Quaternion q;
+  q.setRPY(0.0, 0.0, yaw);
+  return tf2::Transform(q, tf2::Vector3(x, y, 0.0));
+}
 }  // namespace
 
 TransformResult transformToFrame(double sumo_x,
@@ -76,16 +78,16 @@ TransformResult transformToFrame(double sumo_x,
   TransformResult result{};
 
   // Prefer base_link coordinates when requested and no explicit target frame is active.
-  // TODO(b/ros-tf): consider delegating this transform to tf2 when a TF buffer is wired in.
+  // tf2 handles both the relative translation and orientation normalization here.
   if (ego_config.enabled && !target_config.enabled) {
-    const double rel_x = sumo_x - ego_config.x;
-    const double rel_y = sumo_y - ego_config.y;
-    const double cos_yaw = std::cos(ego_config.yaw);
-    const double sin_yaw = std::sin(ego_config.yaw);
+    const tf2::Transform ego_in_world = make2DTransform(ego_config.x, ego_config.y, ego_config.yaw);
+    const tf2::Transform object_in_world = make2DTransform(sumo_x, sumo_y, angle_rad);
+    const tf2::Transform object_in_ego = ego_in_world.inverseTimes(object_in_world);
 
-    result.x =   cos_yaw * rel_x + sin_yaw * rel_y;
-    result.y = - sin_yaw * rel_x + cos_yaw * rel_y;
-    result.yaw = wrapToPi(angle_rad - ego_config.yaw);
+    const tf2::Vector3 &origin = object_in_ego.getOrigin();
+    result.x = origin.x();
+    result.y = origin.y();
+    result.yaw = wrapToPi(tf2::getYaw(object_in_ego.getRotation()));
     frame_id = "base_link";
     result.frame_id = frame_id;
     result.success = true;
@@ -103,11 +105,15 @@ TransformResult transformToFrame(double sumo_x,
       return result;
     }
 
-    const double relative_x = utm.x - target_config.origin_utm_x;
-    const double relative_y = utm.y - target_config.origin_utm_y;
-    result.x =   target_config.cos_yaw * relative_x + target_config.sin_yaw * relative_y;
-    result.y = - target_config.sin_yaw * relative_x + target_config.cos_yaw * relative_y;
-    result.yaw = wrapToPi(angle_rad - target_config.yaw_offset_rad);
+    const tf2::Transform target_in_world = make2DTransform(
+      target_config.origin_utm_x, target_config.origin_utm_y, target_config.yaw_offset_rad);
+    const tf2::Transform object_in_world = make2DTransform(utm.x, utm.y, angle_rad);
+    const tf2::Transform object_in_target = target_in_world.inverseTimes(object_in_world);
+
+    const tf2::Vector3 &origin = object_in_target.getOrigin();
+    result.x = origin.x();
+    result.y = origin.y();
+    result.yaw = wrapToPi(tf2::getYaw(object_in_target.getRotation()));
     frame_id = target_config.frame_id;
     result.frame_id = frame_id;
     result.success = true;

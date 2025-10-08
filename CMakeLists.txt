@@ -17,6 +17,7 @@ find_package(rclcpp REQUIRED)
 find_package(ackermann_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(tf2 REQUIRED)
 
 set(TARGET_NAME sumo_its_interface)
 
@@ -38,6 +39,7 @@ ament_target_dependencies(${TARGET_NAME}
   rclcpp
   perception_msgs
   perception_msgs_utils
+  tf2
 )
 
 find_library(SUMOCPP_LIB sumocpp)

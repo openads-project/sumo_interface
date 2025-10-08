@@ -3,6 +3,7 @@
 #include <cmath>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include <GeographicLib/UTMUPS.hpp>
 
@@ -11,6 +12,12 @@
 #include <rclcpp/rclcpp.hpp>
 
 #include <perception_msgs/msg/object_classification.hpp>
+
+#include <tf2/LinearMath/Matrix3x3.h>
+#include <tf2/LinearMath/Transform.h>
+#include <tf2/LinearMath/Vector3.h>
+#include <tf2/utils.h>
+
 
 namespace sumo_its_interface::utils {
 
@@ -27,8 +34,6 @@ struct TargetFrameConfig {
   double origin_utm_x = 0.0;
   double origin_utm_y = 0.0;
   double yaw_offset_rad = 0.0;  // rotation from global UTM frame to target frame
-  double cos_yaw = 1.0;
-  double sin_yaw = 0.0;
   int utm_zone = 0;
   bool utm_northp = true;
 };
