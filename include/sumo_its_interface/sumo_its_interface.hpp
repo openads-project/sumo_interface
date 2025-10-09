@@ -165,6 +165,11 @@ class SumoItsInterface : public rclcpp::Node {
   int target_frame_utm_zone_ = 0;
   bool target_frame_utm_northp_ = true;
 
+  // TraCI server configuration
+  bool enable_traci_server_ = false;
+  int traci_server_port_ = 8813;
+  int traci_server_num_clients_ = 1;
+
   // Ego vehicle configuration and state
   bool enable_ego_vehicle_ = false;
   bool ego_spawned_ = false;

@@ -22,6 +22,11 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("target_frame_utm_zone", target_frame_utm_zone_, "target frame UTM zone", false);
   this->declareAndLoadParameter("target_frame_utm_northp", target_frame_utm_northp_, "target frame UTM north/south hemisphere", false);
 
+  // TraCI server parameters
+  this->declareAndLoadParameter("enable_traci_server", enable_traci_server_, "enable the embedded TraCI server for remote clients", false);
+  this->declareAndLoadParameter("traci_server_port", traci_server_port_, "listening port for external TraCI clients", false);
+  this->declareAndLoadParameter("traci_server_num_clients", traci_server_num_clients_, "expected number of external TraCI clients", false);
+
   // Ego vehicle parameters
   this->declareAndLoadParameter("enable_ego_vehicle", enable_ego_vehicle_, "enable a controllable ego vehicle", false);
   this->declareAndLoadParameter("ego_vehicle_id", ego_vehicle_id_, "unique SUMO ID used for the ego vehicle", false);
@@ -156,7 +161,17 @@ void SumoItsInterface::setup() {
   // init sumo
   RCLCPP_INFO(this->get_logger(), "SUMO ITS interface node started");
   const std::string sumo_command = headless_mode_ ? "sumo" : "sumo-gui";
-  const std::vector<std::string> cmd = {sumo_command, "-c", sumo_config_file_, "--no-step-log", "--step-length", std::to_string(sim_step_)};
+
+  std::vector<std::string> cmd = {sumo_command, "-c", sumo_config_file_, "--no-step-log", "--step-length", std::to_string(sim_step_)};
+
+  if (enable_traci_server_) {
+    cmd.emplace_back("--remote-port");
+    cmd.emplace_back(std::to_string(traci_server_port_));
+    cmd.emplace_back("--num-clients");
+    cmd.emplace_back(std::to_string(traci_server_num_clients_));
+    RCLCPP_INFO(this->get_logger(), "TraCI server listening on port %d for %d client(s)",
+                traci_server_port_, traci_server_num_clients_);
+  }
 
   auto result = libsumo::Simulation::start(cmd);
   RCLCPP_INFO(this->get_logger(), "Started: %s", result.second.c_str());

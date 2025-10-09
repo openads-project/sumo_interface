@@ -4,6 +4,9 @@
     headless_mode: false
     realtime_factor: 1.0
     sim_step: 0.05
+    enable_traci_server: true
+    traci_server_port: 8813
+    traci_server_num_clients: 1
 
     # Simulation scenario configuration
     sumo_config_file: /docker-ros/additional-files/example/sumo.sumocfg
