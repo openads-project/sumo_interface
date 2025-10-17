@@ -13,14 +13,7 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("sim_step", sim_step_, "step size for SUMO simulation", false);
   this->declareAndLoadParameter("sumo_config_file", sumo_config_file_, "path to SUMO configuration file", false);
   this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list", false);
-
-  // Target frame parameters
-  this->declareAndLoadParameter("target_frame_id", target_frame_id_, "target frame ID", false);
-  this->declareAndLoadParameter("target_frame_origin_utm_x", target_frame_origin_utm_x_, "target frame origin UTM x coordinate", false);
-  this->declareAndLoadParameter("target_frame_origin_utm_y", target_frame_origin_utm_y_, "target frame origin UTM y coordinate", false);
-  this->declareAndLoadParameter("target_frame_origin_yaw", target_frame_origin_yaw_, "target frame origin yaw in degrees", false);
-  this->declareAndLoadParameter("target_frame_utm_zone", target_frame_utm_zone_, "target frame UTM zone", false);
-  this->declareAndLoadParameter("target_frame_utm_northp", target_frame_utm_northp_, "target frame UTM north/south hemisphere", false);
+  this->declareAndLoadParameter("object_list_topic", object_list_topic_, "topic name for published object list", false);
 
   // TraCI server parameters
   this->declareAndLoadParameter("enable_traci_server", enable_traci_server_, "enable the embedded TraCI server for remote clients", false);
@@ -35,18 +28,25 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("ego_spawn_position", ego_spawn_position_, "longitudinal position (m) for ego spawn on lane", false);
   this->declareAndLoadParameter("ego_spawn_speed", ego_spawn_speed_, "initial ego vehicle speed in m/s", false);
   this->declareAndLoadParameter("ego_wheelbase", ego_wheelbase_, "wheelbase (m) for ego kinematic model", false);
-  this->declareAndLoadParameter("ego_control_topic", ego_control_topic_, "topic name for ego control commands", false);
-  this->declareAndLoadParameter("ego_data_topic", ego_data_topic_, "topic name for published ego data", false);
   this->declareAndLoadParameter("ego_vehicle_length", ego_vehicle_length_, "configured ego vehicle length in meters (-1.0 for sumo default)", false);
   this->declareAndLoadParameter("ego_vehicle_width", ego_vehicle_width_, "configured ego vehicle width in meters (-1.0 for sumo default)", false);
   this->declareAndLoadParameter("ego_vehicle_height", ego_vehicle_height_, "configured ego vehicle height in meters (-1.0 for sumo default)", false);
   this->declareAndLoadParameter("ego_radius", ego_radius_, "radius in meters for including objects relative to ego (-1 for unlimited)", false);
-  
+  this->declareAndLoadParameter("ego_control_topic", ego_control_topic_, "topic name for ego control commands", false);
+  this->declareAndLoadParameter("ego_data_topic", ego_data_topic_, "topic name for published ego data", false);
+
+  // Target frame parameters
+  this->declareAndLoadParameter("target_frame_id", target_frame_id_, "target frame ID", false);
+  this->declareAndLoadParameter("target_frame_origin_utm_x", target_frame_origin_utm_x_, "target frame origin UTM x coordinate", false);
+  this->declareAndLoadParameter("target_frame_origin_utm_y", target_frame_origin_utm_y_, "target frame origin UTM y coordinate", false);
+  this->declareAndLoadParameter("target_frame_origin_yaw", target_frame_origin_yaw_, "target frame origin yaw in degrees", false);
+  this->declareAndLoadParameter("target_frame_utm_zone", target_frame_utm_zone_, "target frame UTM zone", false);
+  this->declareAndLoadParameter("target_frame_utm_northp", target_frame_utm_northp_, "target frame UTM north/south hemisphere", false);
+
   // Initialize ego control state
   ego_target_speed_ = std::max(0.0, ego_spawn_speed_);
   ego_target_steering_ = 0.0;
-  ego_target_accel_ = std::numeric_limits<double>::quiet_NaN();
-  last_ego_command_time_ = this->get_clock()->now();
+  ego_target_accel_ = std::nullopt;
   this->setup();
 }
 
@@ -169,11 +169,35 @@ void SumoItsInterface::setup() {
     cmd.emplace_back(std::to_string(traci_server_port_));
     cmd.emplace_back("--num-clients");
     cmd.emplace_back(std::to_string(traci_server_num_clients_));
-    RCLCPP_INFO(this->get_logger(), "TraCI server listening on port %d for %d client(s)",
-                traci_server_port_, traci_server_num_clients_);
+
+    if (traci_server_num_clients_ > 0) {
+        RCLCPP_INFO(this->get_logger(),
+          "TraCI server listening on port %d, waiting for %d client(s)",
+          traci_server_port_, traci_server_num_clients_);
+    } else {
+        RCLCPP_INFO(this->get_logger(),
+          "TraCI server listening on port %d for internal client. No external clients required.", traci_server_port_);
+    }
   }
 
-  auto result = libsumo::Simulation::start(cmd);
+  // Start SUMO with a timeout to prevent blocking indefinitely
+  std::future<std::pair<int, std::string>> start_future = std::async(std::launch::async, [&cmd]() {
+      return libsumo::Simulation::start(cmd);
+  });
+
+  RCLCPP_INFO(this->get_logger(), "Starting SUMO simulation...");
+
+  auto wait_duration = std::chrono::duration<double>(traci_connection_timeout_);
+  if (start_future.wait_for(wait_duration) == std::future_status::timeout) {
+      RCLCPP_FATAL(this->get_logger(), "SUMO failed to start within the %.1f second timeout. Likely waiting for TraCI clients that did not connect. Shutting down.", traci_connection_timeout_);
+      // Ensure clean exit
+      if (rclcpp::ok()) {
+          rclcpp::shutdown();
+      }
+      exit(EXIT_FAILURE);
+  }
+
+  auto result = start_future.get();
   RCLCPP_INFO(this->get_logger(), "Started: %s", result.second.c_str());
 
   // callback for dynamic parameter configuration
@@ -182,7 +206,7 @@ void SumoItsInterface::setup() {
   // publisher for publishing outgoing messages
   clock_publisher_ = this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 10);
   RCLCPP_INFO(this->get_logger(), "Publishing clock to '%s'", clock_publisher_->get_topic_name());
-  obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/object_list", 10);
+  obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>(object_list_topic_, 10);
   RCLCPP_INFO(this->get_logger(), "Publishing object-list to '%s'", obj_publisher_->get_topic_name());
 
   // timer for repeatedly invoking a callback
@@ -202,11 +226,11 @@ void SumoItsInterface::setup() {
   // setup ego vehicle if enabled
   if (enable_ego_vehicle_) {
     ego_data_pub_ = this->create_publisher<perception_msgs::msg::EgoData>(ego_data_topic_, 10);
-    RCLCPP_INFO(get_logger(), "Publishing ego data to '%s'", ego_data_pub_->get_topic_name());
-    ego_control_sub_ = create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
+    RCLCPP_INFO(this->get_logger(), "Publishing ego data to '%s'", ego_data_pub_->get_topic_name());
+    ego_control_sub_ = this->create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
       ego_control_topic_, 10,
       std::bind(&SumoItsInterface::handleEgoControl, this, std::placeholders::_1));
-    RCLCPP_INFO(get_logger(), "Subscribed to ego control topic: '%s'", ego_control_topic_.c_str());
+    RCLCPP_INFO(this->get_logger(), "Subscribed to ego control topic: '%s'", ego_control_topic_.c_str());
     initEgoVehicle();
   }
 }
@@ -255,7 +279,7 @@ void SumoItsInterface::initEgoVehicle() {
   const std::string spawn_edge = libsumo::Lane::getEdgeID(spawn_lane);
   
   if (utils::isInternalEdge(spawn_edge)) {
-    RCLCPP_ERROR(get_logger(), "Resolved lane '%s' still on internal edge; cannot spawn", spawn_lane.c_str());
+    RCLCPP_ERROR(this->get_logger(), "Resolved lane '%s' still on internal edge; cannot spawn", spawn_lane.c_str());
     return;
   }
 
@@ -305,10 +329,9 @@ void SumoItsInterface::initEgoVehicle() {
     std::lock_guard<std::mutex> lock(ego_command_mutex_);
     ego_target_speed_ = ego_current_speed_;
     ego_target_steering_ = 0.0;
-    ego_target_accel_ = std::numeric_limits<double>::quiet_NaN();
+    ego_target_accel_ = std::nullopt;
   }
 
-  last_ego_command_time_ = this->get_clock()->now();
   ego_spawned_ = true;
   ego_spawn_lane_id_ = spawn_lane;
 
@@ -321,7 +344,7 @@ void SumoItsInterface::handleEgoControl(const ackermann_msgs::msg::AckermannDriv
   if (!enable_ego_vehicle_) return;
 
   if (!ego_spawned_) {
-    RCLCPP_WARN_THROTTLE(this->get_logger(), *get_clock(), 5000, "Received ego control before vehicle spawned");
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS, "Received ego control before vehicle spawned");
     return;
   }
 
@@ -329,7 +352,6 @@ void SumoItsInterface::handleEgoControl(const ackermann_msgs::msg::AckermannDriv
   ego_target_speed_ = msg->drive.speed;
   ego_target_accel_ = msg->drive.acceleration;
   ego_target_steering_ = msg->drive.steering_angle;
-  last_ego_command_time_ = this->get_clock()->now();
 }
 
 
@@ -345,13 +367,13 @@ void SumoItsInterface::applyEgoControl() {
       ego_pose_yaw_ = utils::sumoAngleToYaw(libsumo::Vehicle::getAngle(ego_vehicle_id_));
       ego_pose_initialized_ = true;
     } catch (const libsumo::TraCIException & ex) {
-      RCLCPP_ERROR_THROTTLE(this->get_logger(), *get_clock(), 2000, "Failed to initialize ego pose: %s", ex.what());
+      RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS, "Failed to initialize ego pose: %s", ex.what());
       return;
     }
   }
 
   double target_speed;
-  double target_accel;
+  std::optional<double> target_accel;
   double target_steering;
   {
     std::lock_guard<std::mutex> lock(ego_command_mutex_);
@@ -362,12 +384,13 @@ void SumoItsInterface::applyEgoControl() {
 
   // Update speed
   const double dt = sim_step_;
-  if (std::isnan(target_accel)) {
+  if (!target_accel.has_value()) {
     ego_current_speed_ = std::max(0.0, target_speed);
   } else {
-    ego_current_speed_ = std::max(0.0, ego_current_speed_ + target_accel * dt);
-    if ((target_accel >= 0.0 && ego_current_speed_ > target_speed) ||
-        (target_accel < 0.0 && ego_current_speed_ < target_speed)) {
+    double ta = target_accel.value();
+    ego_current_speed_ = std::max(0.0, ego_current_speed_ + ta * dt);
+    if ((ta >= 0.0 && ego_current_speed_ > target_speed) ||
+        (ta < 0.0 && ego_current_speed_ < target_speed)) {
       ego_current_speed_ = target_speed;
     }
   }
@@ -388,7 +411,7 @@ void SumoItsInterface::applyEgoControl() {
   try {
     libsumo::Vehicle::moveToXY(ego_vehicle_id_, "", 0, ego_pose_x_, ego_pose_y_, utils::yawToSumoAngle(ego_pose_yaw_), 2);
   } catch (const libsumo::TraCIException & ex) {
-    RCLCPP_ERROR_THROTTLE(this->get_logger(), *get_clock(), 2000, "Failed to move ego vehicle: %s", ex.what());
+    RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS, "Failed to move ego vehicle: %s", ex.what());
   }
 }
 
@@ -419,8 +442,7 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
       continue;
     }
 
-    std::string object_frame_id = frame_id;
-    const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_config, target_frame_config_, object_frame_id,
+    const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_config, target_frame_config_, frame_id,
                                                   utm_state, this->get_logger(), id);
 
     if (!transform.success) {
@@ -428,7 +450,6 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
       continue;
     }
 
-    frame_id = object_frame_id;
     list.header.frame_id = frame_id;
 
     perception_msgs::msg::Object obj;
@@ -476,23 +497,11 @@ void SumoItsInterface::publishEgoData(const builtin_interfaces::msg::Time & rost
 
   perception_msgs::msg::EgoData ego_msg;
   ego_msg.header.stamp = rostime;
-  ego_msg.header.frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "unset";
 
   perception_msgs::object_access::initializeState(ego_msg.state, perception_msgs::msg::EGO::MODEL_ID);
   ego_msg.state.header.stamp = rostime;
-  ego_msg.state.header.frame_id = ego_msg.header.frame_id;
 
   try {
-    if (ego_vehicle_length_ > 0.0) {
-      libsumo::Vehicle::setLength(ego_vehicle_id_, ego_vehicle_length_);
-    }
-    if (ego_vehicle_width_ > 0.0) {
-      libsumo::Vehicle::setWidth(ego_vehicle_id_, ego_vehicle_width_);
-    }
-    if (ego_vehicle_height_ > 0.0) {
-      libsumo::Vehicle::setHeight(ego_vehicle_id_, ego_vehicle_height_);
-    }
-
     const auto pos = libsumo::Vehicle::getPosition(ego_vehicle_id_);
     const double angle_rad = utils::sumoAngleToYaw(libsumo::Vehicle::getAngle(ego_vehicle_id_));
 
@@ -529,7 +538,7 @@ void SumoItsInterface::publishEgoData(const builtin_interfaces::msg::Time & rost
 
     ego_data_pub_->publish(ego_msg);
   } catch (const libsumo::TraCIException & ex) {
-    RCLCPP_ERROR_THROTTLE(this->get_logger(), *get_clock(), 2000, "Failed to publish ego data: %s", ex.what());
+    RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS, "Failed to publish ego data: %s", ex.what());
   }
 }
 

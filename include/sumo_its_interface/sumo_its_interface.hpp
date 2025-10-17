@@ -34,6 +34,7 @@ template <typename T,typename A> struct is_vector< std::vector<T,A> > : std::tru
 template <typename C> inline constexpr bool is_vector_v = is_vector<C>::value;
 
 constexpr double PUBLISH_FREQ_EPSILON = 1e-6;
+constexpr int THROTTLE_INTERVAL_MS = 2000;
 
 /**
  * @brief SumoItsInterface class
@@ -156,6 +157,7 @@ class SumoItsInterface : public rclcpp::Node {
   double rt_factor_ = 1.0;
   double obj_freq_ = 1.0;
   std::string sumo_config_file_ = "/docker-ros/additional-files/example/sumo.sumocfg";
+  std::string object_list_topic_ = "~/object_list";
 
   // Target frame configuration
   std::string target_frame_id_ = "";
@@ -169,6 +171,7 @@ class SumoItsInterface : public rclcpp::Node {
   bool enable_traci_server_ = false;
   int traci_server_port_ = 8813;
   int traci_server_num_clients_ = 1;
+  double traci_connection_timeout_ = 40.0;
 
   // Ego vehicle configuration and state
   bool enable_ego_vehicle_ = false;
@@ -176,8 +179,6 @@ class SumoItsInterface : public rclcpp::Node {
   std::string ego_vehicle_id_ = "ego";
   std::string ego_vehicle_type_ = "car";
   std::string ego_spawn_lane_id_ = "";
-  std::string ego_control_topic_ = "~/ego/control";
-  std::string ego_data_topic_ = "~/ego_data";
   double ego_spawn_position_ = 0.0;
   double ego_spawn_speed_ = 0.0;
   double ego_wheelbase_ = 2.7;
@@ -185,12 +186,13 @@ class SumoItsInterface : public rclcpp::Node {
   double ego_vehicle_width_ = -1.0;   //-1.0 means use vehicle type default
   double ego_vehicle_height_ = -1.0;  //-1.0 means use vehicle type default
   double ego_radius_ = -1.0;          //-1.0 means no filtering
+  std::string ego_control_topic_ = "~/ego_control";
+  std::string ego_data_topic_ = "~/ego_data";
 
   std::mutex ego_command_mutex_;
   double ego_target_speed_ = 0.0;
-  double ego_target_accel_ = std::numeric_limits<double>::quiet_NaN();
+  std::optional<double> ego_target_accel_{std::nullopt};
   double ego_target_steering_ = 0.0;
-  rclcpp::Time last_ego_command_time_;
   double ego_current_speed_ = 0.0;
   double ego_pose_x_ = 0.0;
   double ego_pose_y_ = 0.0;
