@@ -17,7 +17,11 @@
   <depend>geographiclib</depend>
   <depend>perception_msgs_utils</depend>
   <depend>perception_msgs</depend>
+  <depend>ackermann_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
   <depend>rclcpp</depend>
+  <depend>tf2</depend>
 
   <export>
     <build_type>ament_cmake</build_type>

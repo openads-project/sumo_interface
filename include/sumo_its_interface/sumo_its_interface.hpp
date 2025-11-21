@@ -1,18 +1,30 @@
 #pragma once
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <functional>
+#include <limits>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
 #define HAVE_LIBSUMOGUI
 #include <libsumo/libsumo.h>
 
+#include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
+
 #include <rclcpp/rclcpp.hpp>
 
 #include <rosgraph_msgs/msg/clock.hpp>
-#include <perception_msgs/msg/ego.hpp>
-#include <perception_msgs/msg/object_list.hpp>
+#include <perception_msgs/msg/ego_data.hpp>
 #include <perception_msgs_utils/object_access.hpp>
+
+#include <sumo_its_interface/utils.hpp>
+
+#include <GeographicLib/UTMUPS.hpp>
 
 
 namespace sumo_its_interface {
@@ -22,6 +34,7 @@ template <typename T,typename A> struct is_vector< std::vector<T,A> > : std::tru
 template <typename C> inline constexpr bool is_vector_v = is_vector<C>::value;
 
 constexpr double PUBLISH_FREQ_EPSILON = 1e-6;
+constexpr int THROTTLE_INTERVAL_MS = 2000;
 
 /**
  * @brief SumoItsInterface class
@@ -79,6 +92,26 @@ class SumoItsInterface : public rclcpp::Node {
    */
   void simCallback();
 
+  /**
+   * @brief Initializes the ego vehicle within the SUMO simulation
+   */
+  void initEgoVehicle();
+
+  /**
+   * @brief Applies the latest ego control command to SUMO
+   */
+  void applyEgoControl();
+
+  /**
+   * @brief Publishes the ego vehicle odometry state
+   */
+  void publishEgoData(const builtin_interfaces::msg::Time & rostime);
+
+  /**
+   * @brief Handles incoming ego control commands
+   */
+  void handleEgoControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg);
+
  private:
   /**
    * @brief Publishes the object list
@@ -101,32 +134,70 @@ class SumoItsInterface : public rclcpp::Node {
    */
   rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_publisher_;
   rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr obj_publisher_;
+  rclcpp::Publisher<perception_msgs::msg::EgoData>::SharedPtr ego_data_pub_;
 
   /**
    * @brief Timer
    */
   rclcpp::TimerBase::SharedPtr sim_timer_;
 
+  /**
+   * @brief Subscription for ego control commands
+   */
+  rclcpp::Subscription<ackermann_msgs::msg::AckermannDriveStamped>::SharedPtr ego_control_sub_;
+
   // Frame configuration variables
-  bool use_target_frame_ = false;
-  double yaw_offset_rad_ = 0.0;
-  double cos_yaw_ = 1.0;
-  double sin_yaw_ = 0.0;
+  utils::TargetFrameConfig target_frame_config_;
   int initial_zone_ = -1;
   bool initial_northp_ = true;
 
-  // parameters
+  // Parameters
   bool headless_mode_ = false;
   double sim_step_ = 0.1;
   double rt_factor_ = 1.0;
   double obj_freq_ = 1.0;
   std::string sumo_config_file_ = "/docker-ros/additional-files/example/sumo.sumocfg";
+  std::string object_list_topic_ = "~/object_list";
+
+  // Target frame configuration
   std::string target_frame_id_ = "";
   double target_frame_origin_utm_x_ = 0.0;
   double target_frame_origin_utm_y_ = 0.0;
   double target_frame_origin_yaw_ = 0.0;
   int target_frame_utm_zone_ = 0;
   bool target_frame_utm_northp_ = true;
+
+  // TraCI server configuration
+  bool enable_traci_server_ = false;
+  int traci_server_port_ = 8813;
+  int traci_server_num_clients_ = 1;
+  double traci_connection_timeout_ = 40.0;
+
+  // Ego vehicle configuration and state
+  bool enable_ego_vehicle_ = false;
+  bool ego_spawned_ = false;
+  std::string ego_vehicle_id_ = "ego";
+  std::string ego_vehicle_type_ = "car";
+  std::string ego_spawn_lane_id_ = "";
+  double ego_spawn_position_ = 0.0;
+  double ego_spawn_speed_ = 0.0;
+  double ego_wheelbase_ = 2.7;
+  double ego_vehicle_length_ = -1.0;  //-1.0 means use vehicle type default
+  double ego_vehicle_width_ = -1.0;   //-1.0 means use vehicle type default
+  double ego_vehicle_height_ = -1.0;  //-1.0 means use vehicle type default
+  double ego_radius_ = -1.0;          //-1.0 means no filtering
+  std::string ego_control_topic_ = "~/ego_control";
+  std::string ego_data_topic_ = "~/ego_data";
+
+  std::mutex ego_command_mutex_;
+  double ego_target_speed_ = 0.0;
+  std::optional<double> ego_target_accel_{std::nullopt};
+  double ego_target_steering_ = 0.0;
+  double ego_current_speed_ = 0.0;
+  double ego_pose_x_ = 0.0;
+  double ego_pose_y_ = 0.0;
+  double ego_pose_yaw_ = 0.0;
+  bool ego_pose_initialized_ = false;
 
 };
 
