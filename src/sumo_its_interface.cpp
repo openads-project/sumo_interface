@@ -471,8 +471,9 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     perception_msgs::object_access::setVelLat(obj, libsumo::Vehicle::getLateralSpeed(id));
     // SUMO's getAcceleration returns the longitudinal acceleration. Lateral acceleration is not directly available.
     perception_msgs::object_access::setAccLon(obj, libsumo::Vehicle::getAcceleration(id));
+    // Pitch only available in HEXAMOTION Format
     // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
-    perception_msgs::object_access::setPitch(obj, -libsumo::Vehicle::getSlope(id) * M_PI / 180.0);
+    // perception_msgs::object_access::setPitch(obj, -libsumo::Vehicle::getSlope(id) * M_PI / 180.0);
     perception_msgs::object_access::setX(obj, transform.x);
     perception_msgs::object_access::setY(obj, transform.y);
     perception_msgs::object_access::setYaw(obj, transform.yaw);
@@ -532,6 +533,11 @@ void SumoItsInterface::publishEgoData(const builtin_interfaces::msg::Time & rost
     perception_msgs::object_access::setY(ego_msg.state, transform.y);
     perception_msgs::object_access::setYaw(ego_msg.state, transform.yaw);
     perception_msgs::object_access::setVelLon(ego_msg.state, libsumo::Vehicle::getSpeed(ego_vehicle_id_));
+    perception_msgs::object_access::setVelLat(ego_msg.state, libsumo::Vehicle::getLateralSpeed(ego_vehicle_id_));
+    // SUMO's getAcceleration returns the longitudinal acceleration. Lateral acceleration is not directly available.
+    perception_msgs::object_access::setAccLon(ego_msg.state, libsumo::Vehicle::getAcceleration(ego_vehicle_id_));
+    // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
+    perception_msgs::object_access::setPitch(ego_msg.state, -libsumo::Vehicle::getSlope(ego_vehicle_id_) * M_PI / 180.0);
 
     auto type = libsumo::Vehicle::getTypeID(ego_vehicle_id_);
     ego_msg.state.classifications.push_back(utils::classifySumoVehicleType(type));
