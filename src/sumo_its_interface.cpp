@@ -468,6 +468,11 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     perception_msgs::object_access::setWidth(obj, libsumo::Vehicle::getWidth(id));
     perception_msgs::object_access::setHeight(obj, libsumo::Vehicle::getHeight(id));
     perception_msgs::object_access::setVelLon(obj, libsumo::Vehicle::getSpeed(id));
+    perception_msgs::object_access::setVelLat(obj, libsumo::Vehicle::getLateralSpeed(id));
+    // SUMO's getAcceleration returns the longitudinal acceleration. Lateral acceleration is not directly available.
+    perception_msgs::object_access::setAccLon(obj, libsumo::Vehicle::getAcceleration(id));
+    // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
+    perception_msgs::object_access::setPitch(obj, -libsumo::Vehicle::getSlope(id) * M_PI / 180.0);
     perception_msgs::object_access::setX(obj, transform.x);
     perception_msgs::object_access::setY(obj, transform.y);
     perception_msgs::object_access::setYaw(obj, transform.yaw);
