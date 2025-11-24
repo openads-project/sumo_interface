@@ -18,6 +18,8 @@
 #include <tf2/LinearMath/Vector3.h>
 #include <tf2/utils.h>
 
+#include <geometry_msgs/msg/transform_stamped.hpp>
+
 
 namespace sumo_its_interface::utils {
 
@@ -45,6 +47,12 @@ struct EgoFrameConfig {
   double yaw = 0.0;
 };
 
+struct BaseLinkOffset {
+  double x = 0.0;
+  double y = 0.0;
+  double yaw = 0.0;
+};
+
 struct TransformResult {
   bool success = false;
   double x = 0.0;
@@ -65,6 +73,18 @@ TargetFrameConfig createTargetFrameConfig(bool enabled,
                                           double yaw_deg,
                                           int utm_zone,
                                           bool utm_northp);
+
+geometry_msgs::msg::TransformStamped computeSumoMapTransform(const rclcpp::Time& now);
+
+geometry_msgs::msg::TransformStamped computeEgoVehicleTransform(
+    const rclcpp::Time& now,
+    double ego_x, double ego_y, double ego_yaw);
+
+geometry_msgs::msg::TransformStamped computeBaseLinkTransform(
+    const rclcpp::Time& now,
+    const BaseLinkOffset& offset);
+
+EgoFrameConfig applyBaseLinkOffset(const EgoFrameConfig& ego_center, const BaseLinkOffset& offset);
 
 /// Projects SUMO cartesian coordinates to the appropriate output frame.
 TransformResult transformToFrame(double sumo_x,

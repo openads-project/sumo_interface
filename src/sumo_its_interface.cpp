@@ -34,6 +34,8 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("ego_radius", ego_radius_, "radius in meters for including objects relative to ego (-1 for unlimited)", false);
   this->declareAndLoadParameter("ego_control_topic", ego_control_topic_, "topic name for ego control commands", false);
   this->declareAndLoadParameter("ego_data_topic", ego_data_topic_, "topic name for published ego data", false);
+  this->declareAndLoadParameter("ego_base_link_offset_x", ego_base_link_offset_x_, "x offset of base_link relative to ego vehicle center", false);
+  this->declareAndLoadParameter("ego_base_link_offset_y", ego_base_link_offset_y_, "y offset of base_link relative to ego vehicle center", false);
 
   // Target frame parameters
   this->declareAndLoadParameter("target_frame_id", target_frame_id_, "target frame ID", false);
@@ -47,6 +49,10 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   ego_target_speed_ = std::max(0.0, ego_spawn_speed_);
   ego_target_steering_ = 0.0;
   ego_target_accel_ = std::nullopt;
+
+  tf_static_broadcaster_ = std::make_shared<tf2_ros::StaticTransformBroadcaster>(this);
+  tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
+
   this->setup();
 }
 
@@ -212,6 +218,8 @@ void SumoItsInterface::setup() {
   // timer for repeatedly invoking a callback
   sim_timer_ = this->create_wall_timer(std::chrono::duration<double>(sim_step_ / rt_factor_), std::bind(&SumoItsInterface::simCallback, this));
 
+  publishMapTransform();
+
   target_frame_config_ = utils::createTargetFrameConfig(!target_frame_id_.empty(), target_frame_id_, target_frame_origin_utm_x_, target_frame_origin_utm_y_,
                                                         target_frame_origin_yaw_, target_frame_utm_zone_, target_frame_utm_northp_);
 
@@ -232,6 +240,19 @@ void SumoItsInterface::setup() {
       std::bind(&SumoItsInterface::handleEgoControl, this, std::placeholders::_1));
     RCLCPP_INFO(this->get_logger(), "Subscribed to ego control topic: '%s'", ego_control_topic_.c_str());
     initEgoVehicle();
+  }
+}
+
+void SumoItsInterface::publishMapTransform() {
+  auto t = utils::computeSumoMapTransform(this->now());
+  tf_static_broadcaster_->sendTransform(t);
+  RCLCPP_INFO(this->get_logger(), "Published static transform from %s to sumo_map", t.header.frame_id.c_str());
+
+  if (enable_ego_vehicle_) {
+    utils::BaseLinkOffset offset{ego_base_link_offset_x_, ego_base_link_offset_y_};
+    auto t_base = utils::computeBaseLinkTransform(this->now(), offset);
+    tf_static_broadcaster_->sendTransform(t_base);
+    RCLCPP_INFO(this->get_logger(), "Published static transform from ego_vehicle to base_link");
   }
 }
 
@@ -424,7 +445,10 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
   bool ego_available = enable_ego_vehicle_ && ego_spawned_ && ego_pose_initialized_;
   bool use_base_link_frame = ego_available && !target_frame_config_.enabled;
 
-  utils::EgoFrameConfig ego_config{use_base_link_frame, ego_pose_x_, ego_pose_y_, ego_pose_yaw_};
+  utils::EgoFrameConfig ego_center_config{use_base_link_frame, ego_pose_x_, ego_pose_y_, ego_pose_yaw_};
+  utils::BaseLinkOffset offset{ego_base_link_offset_x_, ego_base_link_offset_y_};
+  utils::EgoFrameConfig ego_config = utils::applyBaseLinkOffset(ego_center_config, offset);
+
   utils::UtmTrackingState utm_state{initial_zone_, initial_northp_};
 
   std::string frame_id = use_base_link_frame ? "base_link" : (target_frame_config_.enabled ? target_frame_config_.frame_id : "unset");
@@ -549,6 +573,11 @@ void SumoItsInterface::publishEgoData(const builtin_interfaces::msg::Time & rost
     ego_msg.height = libsumo::Vehicle::getHeight(ego_vehicle_id_);
 
     ego_data_pub_->publish(ego_msg);
+
+    // Publish dynamic transform sumo_map -> ego_vehicle
+    auto t = utils::computeEgoVehicleTransform(rostime, ego_pose_x_, ego_pose_y_, ego_pose_yaw_);
+    tf_broadcaster_->sendTransform(t);
+
   } catch (const libsumo::TraCIException & ex) {
     RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS, "Failed to publish ego data: %s", ex.what());
   }

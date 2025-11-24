@@ -23,25 +23,6 @@ double wrapToPi(double angle) {
   return angle - M_PI;
 }
 
-TargetFrameConfig createTargetFrameConfig(bool enabled,
-                                          const std::string &frame_id,
-                                          double origin_utm_x,
-                                          double origin_utm_y,
-                                          double yaw_deg,
-                                          int utm_zone,
-                                          bool utm_northp) {
-  TargetFrameConfig config;
-  config.enabled = enabled;
-  config.frame_id = frame_id;
-  config.origin_utm_x = origin_utm_x;
-  config.origin_utm_y = origin_utm_y;
-  config.yaw_offset_rad = yaw_deg * M_PI / 180.0;
-  config.utm_zone = utm_zone;
-  config.utm_northp = utm_northp;
-  return config;
-}
-
-namespace {
 struct UtmCoordinates {
   double x = 0.0;
   double y = 0.0;
@@ -64,7 +45,117 @@ tf2::Transform make2DTransform(double x, double y, double yaw) {
   q.setRPY(0.0, 0.0, yaw);
   return tf2::Transform(q, tf2::Vector3(x, y, 0.0));
 }
-}  // namespace
+
+TargetFrameConfig createTargetFrameConfig(bool enabled,
+                                          const std::string &frame_id,
+                                          double origin_utm_x,
+                                          double origin_utm_y,
+                                          double yaw_deg,
+                                          int utm_zone,
+                                          bool utm_northp) {
+  TargetFrameConfig config;
+  config.enabled = enabled;
+  config.frame_id = frame_id;
+  config.origin_utm_x = origin_utm_x;
+  config.origin_utm_y = origin_utm_y;
+  config.yaw_offset_rad = yaw_deg * M_PI / 180.0;
+  config.utm_zone = utm_zone;
+  config.utm_northp = utm_northp;
+  return config;
+}
+
+geometry_msgs::msg::TransformStamped computeSumoMapTransform(const rclcpp::Time& now) {
+  // Convert (0,0) of SUMO map to Geo coordinates
+  auto geo_pos = libsumo::Simulation::convertGeo(0.0, 0.0);
+  
+  // Convert Geo to UTM
+  int zone;
+  bool northp;
+  double x, y;
+  double gamma, k;
+  GeographicLib::UTMUPS::Forward(geo_pos.y, geo_pos.x, zone, northp, x, y, gamma, k);
+  
+  std::string utm_frame = "utm_" + std::to_string(zone) + (northp ? "N" : "S");
+  
+  geometry_msgs::msg::TransformStamped t;
+  t.header.stamp = now;
+  t.header.frame_id = utm_frame;
+  t.child_frame_id = "sumo_map";
+  
+  t.transform.translation.x = x;
+  t.transform.translation.y = y;
+  t.transform.translation.z = 0.0;
+  
+  tf2::Quaternion q;
+  q.setRPY(0, 0, gamma * M_PI / 180.0);
+  
+  t.transform.rotation.x = q.x();
+  t.transform.rotation.y = q.y();
+  t.transform.rotation.z = q.z();
+  t.transform.rotation.w = q.w();
+
+  return t;
+}
+
+geometry_msgs::msg::TransformStamped computeEgoVehicleTransform(
+    const rclcpp::Time& now,
+    double ego_x, double ego_y, double ego_yaw) {
+  
+  geometry_msgs::msg::TransformStamped t;
+  t.header.stamp = now;
+  t.header.frame_id = "sumo_map";
+  t.child_frame_id = "ego_vehicle";
+
+  t.transform.translation.x = ego_x;
+  t.transform.translation.y = ego_y;
+  t.transform.translation.z = 0.0;
+
+  tf2::Quaternion q;
+  q.setRPY(0, 0, ego_yaw);
+  t.transform.rotation.x = q.x();
+  t.transform.rotation.y = q.y();
+  t.transform.rotation.z = q.z();
+  t.transform.rotation.w = q.w();
+
+  return t;
+}
+
+geometry_msgs::msg::TransformStamped computeBaseLinkTransform(
+    const rclcpp::Time& now,
+    const BaseLinkOffset& offset) {
+  
+  geometry_msgs::msg::TransformStamped t;
+  t.header.stamp = now;
+  t.header.frame_id = "ego_vehicle";
+  t.child_frame_id = "base_link";
+
+  t.transform.translation.x = offset.x;
+  t.transform.translation.y = offset.y;
+  t.transform.translation.z = 0.0;
+
+  return t;
+}
+
+EgoFrameConfig applyBaseLinkOffset(const EgoFrameConfig& ego_center, const BaseLinkOffset& offset) {
+  if (!ego_center.enabled) return ego_center;
+
+  // Calculate base_link pose in world
+  // base_link_in_world = ego_center_in_world * offset_in_ego
+
+  tf2::Transform ego_in_world = make2DTransform(ego_center.x, ego_center.y, ego_center.yaw);
+  tf2::Transform offset_in_ego = make2DTransform(offset.x, offset.y, offset.yaw);
+  tf2::Transform base_link_in_world = ego_in_world * offset_in_ego;
+
+  EgoFrameConfig base_link_config;
+  base_link_config.enabled = true;
+  const tf2::Vector3& origin = base_link_in_world.getOrigin();
+  base_link_config.x = origin.x();
+  base_link_config.y = origin.y();
+  base_link_config.yaw = wrapToPi(tf2::getYaw(base_link_in_world.getRotation()));
+  
+  return base_link_config;
+}
+
 
 TransformResult transformToFrame(double sumo_x,
                                  double sumo_y,
@@ -121,9 +212,13 @@ TransformResult transformToFrame(double sumo_x,
   }
 
   if (frame_id == "unset") {
-    frame_id = "utm_" + std::to_string(utm.zone) + (utm.northp ? "N" : "S");
-    utm_state.initial_zone = utm.zone;
-    utm_state.initial_northp = utm.northp;
+    frame_id = "sumo_map";
+    result.x = sumo_x;
+    result.y = sumo_y;
+    result.yaw = angle_rad;
+    result.frame_id = frame_id;
+    result.success = true;
+    return result;
   } else if (utm_state.initial_zone != -1) {
     if (utm.zone != utm_state.initial_zone || utm.northp != utm_state.initial_northp) {
       RCLCPP_ERROR_STREAM(logger,

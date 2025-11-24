@@ -25,6 +25,9 @@
 #include <sumo_its_interface/utils.hpp>
 
 #include <GeographicLib/UTMUPS.hpp>
+#include <tf2_ros/static_transform_broadcaster.h>
+#include <tf2_ros/transform_broadcaster.h>
+#include <geometry_msgs/msg/transform_stamped.hpp>
 
 
 namespace sumo_its_interface {
@@ -47,6 +50,10 @@ class SumoItsInterface : public rclcpp::Node {
    ~SumoItsInterface();
 
  private:
+  
+  std::shared_ptr<tf2_ros::StaticTransformBroadcaster> tf_static_broadcaster_;
+  std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
+  void publishMapTransform();
 
   /**
    * @brief Declares and loads a ROS parameter
@@ -188,6 +195,8 @@ class SumoItsInterface : public rclcpp::Node {
   double ego_radius_ = -1.0;          //-1.0 means no filtering
   std::string ego_control_topic_ = "~/ego_control";
   std::string ego_data_topic_ = "~/ego_data";
+  double ego_base_link_offset_x_;
+  double ego_base_link_offset_y_;
 
   std::mutex ego_command_mutex_;
   double ego_target_speed_ = 0.0;
