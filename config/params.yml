@@ -10,7 +10,7 @@
     object_list_topic: "~/object_list"
 
     # Simulation scenario configuration
-    sumo_config_file: /docker-ros/additional-files/example/sumo.sumocfg
+    sumo_config_file: /docker-ros/additional-files/Campus/campus.sumocfg
 
     # ROS Interface settings
     objects_frequency: 10.0
@@ -18,7 +18,7 @@
     # ego_vehicle settings
     enable_ego_vehicle: false
     ego_vehicle_id: "ego"
-    ego_vehicle_type: "car"
+    ego_vehicle_type: "DEFAULT_VEHTYPE"
     ego_spawn_lane_id: "" # e.g. ":A1_1_0" or "edge_id"
     ego_spawn_position: 0.0
     ego_spawn_speed: 0.0

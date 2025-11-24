@@ -55,7 +55,7 @@ UtmCoordinates toUTM(double sumo_x, double sumo_y) {
   double conv_angle = 0.0;
   double k = 1.0;
   GeographicLib::UTMUPS::Forward(
-    geo_pos.x, geo_pos.y, utm.zone, utm.northp, utm.x, utm.y, conv_angle, k);
+    geo_pos.y, geo_pos.x, utm.zone, utm.northp, utm.x, utm.y, conv_angle, k);
   return utm;
 }
 
