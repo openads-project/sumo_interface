@@ -300,6 +300,7 @@ void SumoItsInterface::initEgoVehicle() {
   }
 
   // spawn and configure vehicle
+  if (ego_vehicle_type_.empty()) ego_vehicle_type_ = "DEFAULT_VEHTYPE";
   libsumo::Vehicle::add(ego_vehicle_id_, route_id, ego_vehicle_type_, "now", "best",
                         std::to_string(std::max(0.0, ego_spawn_position_)),
                         std::to_string(std::max(0.0, ego_spawn_speed_)));
