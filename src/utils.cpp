@@ -323,7 +323,7 @@ bool loadSumoMapOrigin(const std::string &sumo_config_file,
   }
 
   const auto config_dir = std::filesystem::path(sumo_config_file).parent_path();
-  const auto net_path = (config_dir / "net" / net_value).lexically_normal();
+  const auto net_path = (config_dir / net_value).lexically_normal();
 
   tinyxml2::XMLDocument net_doc;
   if (net_doc.LoadFile(net_path.c_str()) != tinyxml2::XML_SUCCESS) {
@@ -333,7 +333,8 @@ bool loadSumoMapOrigin(const std::string &sumo_config_file,
   }
 
   const auto *net_root = net_doc.FirstChildElement("net");
-  const char *boundary = net_root ? net_root->Attribute("origBoundary") : nullptr;
+  const auto *location_root = net_doc.FirstChildElement("location");
+  const char *boundary = location_root ? location_root->Attribute("origBoundary") : nullptr;
   if (!boundary) {
     RCLCPP_WARN(logger, "Missing origBoundary in net file '%s'", net_path.c_str());
     origin = {};
