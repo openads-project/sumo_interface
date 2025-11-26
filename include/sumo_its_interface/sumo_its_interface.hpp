@@ -9,6 +9,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <sstream>
 #include <vector>
 
 #define HAVE_LIBSUMOGUI
@@ -125,6 +126,7 @@ class SumoItsInterface : public rclcpp::Node {
    * @param rostime ROS time
    */
   void publishObjectList(builtin_interfaces::msg::Time rostime);
+  void publishGlobalObjectList(builtin_interfaces::msg::Time rostime);
 
   /**
    * @brief Auto-reconfigurable parameters for dynamic reconfiguration
@@ -141,6 +143,7 @@ class SumoItsInterface : public rclcpp::Node {
    */
   rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_publisher_;
   rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr obj_publisher_;
+  rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr global_obj_publisher_;
   rclcpp::Publisher<perception_msgs::msg::EgoData>::SharedPtr ego_data_pub_;
 
   /**
@@ -165,6 +168,7 @@ class SumoItsInterface : public rclcpp::Node {
   double obj_freq_ = 1.0;
   std::string sumo_config_file_ = "/docker-ros/additional-files/example/sumo.sumocfg";
   std::string object_list_topic_ = "~/object_list";
+  std::string global_object_list_topic_ = "~/global_object_list";
 
   // Target frame configuration
   std::string target_frame_id_ = "";
@@ -207,6 +211,8 @@ class SumoItsInterface : public rclcpp::Node {
   double ego_pose_y_ = 0.0;
   double ego_pose_yaw_ = 0.0;
   bool ego_pose_initialized_ = false;
+
+  utils::MapOrigin sumo_map_origin_;
 
 };
 

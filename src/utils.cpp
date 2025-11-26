@@ -64,35 +64,30 @@ TargetFrameConfig createTargetFrameConfig(bool enabled,
   return config;
 }
 
-geometry_msgs::msg::TransformStamped computeSumoMapTransform(const rclcpp::Time& now) {
-  // Convert (0,0) of SUMO map to Geo coordinates
-  auto geo_pos = libsumo::Simulation::convertGeo(0.0, 0.0);
-  
-  // Convert Geo to UTM
-  int zone;
-  bool northp;
-  double x, y;
-  double gamma, k;
-  GeographicLib::UTMUPS::Forward(geo_pos.y, geo_pos.x, zone, northp, x, y, gamma, k);
-  
+geometry_msgs::msg::TransformStamped computeSumoMapTransform(const rclcpp::Time& now,
+                                                             const MapOrigin& origin) {
+  int zone = origin.utm_zone;
+  bool northp = origin.utm_northp;
+  double x = origin.utm_x;
+  double y = origin.utm_y;
+
+  if (!origin.valid) {
+    auto geo_pos = libsumo::Simulation::convertGeo(0.0, 0.0);
+    double gamma = 0.0;
+    double k = 1.0;
+    GeographicLib::UTMUPS::Forward(geo_pos.y, geo_pos.x, zone, northp, x, y, gamma, k);
+  }
+
   std::string utm_frame = "utm_" + std::to_string(zone) + (northp ? "N" : "S");
-  
+
   geometry_msgs::msg::TransformStamped t;
   t.header.stamp = now;
   t.header.frame_id = utm_frame;
   t.child_frame_id = "sumo_map";
-  
+
   t.transform.translation.x = x;
   t.transform.translation.y = y;
   t.transform.translation.z = 0.0;
-  
-  tf2::Quaternion q;
-  q.setRPY(0, 0, gamma * M_PI / 180.0);
-  
-  t.transform.rotation.x = q.x();
-  t.transform.rotation.y = q.y();
-  t.transform.rotation.z = q.z();
-  t.transform.rotation.w = q.w();
 
   return t;
 }
@@ -299,6 +294,72 @@ perception_msgs::msg::ObjectClassification classifySumoVehicleType(const std::st
   }
 
   return cls;
+}
+
+bool loadSumoMapOrigin(const std::string &sumo_config_file,
+                       MapOrigin &origin,
+                       const rclcpp::Logger &logger) {
+  tinyxml2::XMLDocument cfg;
+  if (cfg.LoadFile(sumo_config_file.c_str()) != tinyxml2::XML_SUCCESS) {
+    RCLCPP_WARN(logger, "Unable to load SUMO config '%s'", sumo_config_file.c_str());
+    origin = {};
+    return false;
+  }
+
+  const auto *configuration = cfg.FirstChildElement("configuration");
+  const auto *input = configuration ? configuration->FirstChildElement("input") : nullptr;
+  const auto *net_elem = input ? input->FirstChildElement("net-file") : nullptr;
+  if (!net_elem) {
+    RCLCPP_WARN(logger, "Missing <net-file> entry in '%s'", sumo_config_file.c_str());
+    origin = {};
+    return false;
+  }
+
+  const char *net_value = net_elem->Attribute("value");
+  if (!net_value) {
+    RCLCPP_WARN(logger, "Missing net-file value in '%s'", sumo_config_file.c_str());
+    origin = {};
+    return false;
+  }
+
+  const auto config_dir = std::filesystem::path(sumo_config_file).parent_path();
+  const auto net_path = (config_dir / "net" / net_value).lexically_normal();
+
+  tinyxml2::XMLDocument net_doc;
+  if (net_doc.LoadFile(net_path.c_str()) != tinyxml2::XML_SUCCESS) {
+    RCLCPP_WARN(logger, "Unable to load net file '%s'", net_path.c_str());
+    origin = {};
+    return false;
+  }
+
+  const auto *net_root = net_doc.FirstChildElement("net");
+  const char *boundary = net_root ? net_root->Attribute("origBoundary") : nullptr;
+  if (!boundary) {
+    RCLCPP_WARN(logger, "Missing origBoundary in net file '%s'", net_path.c_str());
+    origin = {};
+    return false;
+  }
+
+  double min_lon, min_lat, max_lon, max_lat;
+  if (std::sscanf(boundary, "%lf,%lf,%lf,%lf", &min_lon, &min_lat, &max_lon, &max_lat) != 4) {
+    RCLCPP_WARN(logger, "Failed to parse origBoundary '%s'", boundary);
+    origin = {};
+    return false;
+  }
+
+  const double center_lon = 0.5 * (min_lon + max_lon);
+  const double center_lat = 0.5 * (min_lat + max_lat);
+
+  double gamma = 0.0;
+  double k = 1.0;
+  GeographicLib::UTMUPS::Forward(center_lat, center_lon,
+                                 origin.utm_zone, origin.utm_northp,
+                                 origin.utm_x, origin.utm_y, gamma, k);
+  origin.valid = true;
+
+  RCLCPP_INFO(logger, "Using SUMO map origin derived from '%s' (zone %d%s)",
+              net_path.c_str(), origin.utm_zone, origin.utm_northp ? "N" : "S");
+  return true;
 }
 
 }  // namespace sumo_its_interface::utils
