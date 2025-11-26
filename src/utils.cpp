@@ -333,7 +333,7 @@ bool loadSumoMapOrigin(const std::string &sumo_config_file,
   }
 
   const auto *net_root = net_doc.FirstChildElement("net");
-  const auto *location_root = net_root.FirstChildElement("location");
+  const auto *location_root = net_root->FirstChildElement("location");
   const char *boundary = location_root ? location_root->Attribute("origBoundary") : nullptr;
   if (!boundary) {
     RCLCPP_WARN(logger, "Missing origBoundary in net file '%s'", net_path.c_str());
