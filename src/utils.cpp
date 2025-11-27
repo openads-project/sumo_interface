@@ -164,7 +164,6 @@ TransformResult transformToFrame(double sumo_x,
   TransformResult result{};
 
   // Prefer base_link coordinates when requested and no explicit target frame is active.
-  // tf2 handles both the relative translation and orientation normalization here.
   if (ego_config.enabled && !target_config.enabled) {
     const tf2::Transform ego_in_world = make2DTransform(ego_config.x, ego_config.y, ego_config.yaw);
     const tf2::Transform object_in_world = make2DTransform(sumo_x, sumo_y, angle_rad);
@@ -206,15 +205,17 @@ TransformResult transformToFrame(double sumo_x,
     return result;
   }
 
-  if (frame_id == "unset") {
-    frame_id = "sumo_map";
+  if (frame_id == "unset" || frame_id == "sumo_map") {
+    if (frame_id == "unset") frame_id = "sumo_map";
     result.x = sumo_x;
     result.y = sumo_y;
     result.yaw = angle_rad;
     result.frame_id = frame_id;
     result.success = true;
     return result;
-  } else if (utm_state.initial_zone != -1) {
+  }
+
+  if (utm_state.initial_zone != -1) {
     if (utm.zone != utm_state.initial_zone || utm.northp != utm_state.initial_northp) {
       RCLCPP_ERROR_STREAM(logger,
         "Vehicle '" << object_id << "' crossed UTM zone boundary");
@@ -333,33 +334,40 @@ bool loadSumoMapOrigin(const std::string &sumo_config_file,
   }
 
   const auto *net_root = net_doc.FirstChildElement("net");
-  const auto *location_root = net_root->FirstChildElement("location");
-  const char *boundary = location_root ? location_root->Attribute("origBoundary") : nullptr;
-  if (!boundary) {
-    RCLCPP_WARN(logger, "Missing origBoundary in net file '%s'", net_path.c_str());
+  const auto *location_root = net_root ? net_root->FirstChildElement("location") : nullptr;
+  const char *conv_boundary = location_root ? location_root->Attribute("convBoundary") : nullptr;
+  if (!conv_boundary) {
+    RCLCPP_WARN(logger, "Missing convBoundary in net file '%s'", net_path.c_str());
     origin = {};
     return false;
   }
 
-  double min_lon, min_lat, max_lon, max_lat;
-  if (std::sscanf(boundary, "%lf,%lf,%lf,%lf", &min_lon, &min_lat, &max_lon, &max_lat) != 4) {
-    RCLCPP_WARN(logger, "Failed to parse origBoundary '%s'", boundary);
+  double conv_min_x = 0.0;
+  double conv_min_y = 0.0;
+  double conv_max_x = 0.0;
+  double conv_max_y = 0.0;
+  if (std::sscanf(conv_boundary, "%lf,%lf,%lf,%lf",
+                  &conv_min_x, &conv_min_y, &conv_max_x, &conv_max_y) != 4) {
+    RCLCPP_WARN(logger, "Failed to parse convBoundary '%s'", conv_boundary);
     origin = {};
     return false;
   }
 
-  const double center_lon = 0.5 * (min_lon + max_lon);
-  const double center_lat = 0.5 * (min_lat + max_lat);
+  auto geo_origin = libsumo::Simulation::convertGeo(conv_min_x, conv_min_y);
 
   double gamma = 0.0;
   double k = 1.0;
-  GeographicLib::UTMUPS::Forward(center_lat, center_lon,
+  GeographicLib::UTMUPS::Forward(geo_origin.y, geo_origin.x,
                                  origin.utm_zone, origin.utm_northp,
                                  origin.utm_x, origin.utm_y, gamma, k);
   origin.valid = true;
 
-  RCLCPP_INFO(logger, "Using SUMO map origin derived from '%s' (zone %d%s)",
-              net_path.c_str(), origin.utm_zone, origin.utm_northp ? "N" : "S");
+  RCLCPP_INFO(logger,
+              "Using SUMO map origin derived from '%s' convBoundary min (%.2f, %.2f) "
+              "-> lat %.6f, lon %.6f (zone %d%s)",
+              net_path.c_str(), conv_min_x, conv_min_y,
+              geo_origin.y, geo_origin.x,
+              origin.utm_zone, origin.utm_northp ? "N" : "S");
   return true;
 }
 
