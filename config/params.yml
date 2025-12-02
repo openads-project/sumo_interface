@@ -3,7 +3,7 @@
     # Simulation settings
     headless_mode: false
     realtime_factor: 1.0
-    sim_step: 0.05
+    sim_step: 0.01
     enable_traci_server: false
     traci_server_port: 8813
     traci_server_num_clients: 0

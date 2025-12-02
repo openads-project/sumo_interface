@@ -39,6 +39,7 @@ template <typename C> inline constexpr bool is_vector_v = is_vector<C>::value;
 
 constexpr double PUBLISH_FREQ_EPSILON = 1e-6;
 constexpr int THROTTLE_INTERVAL_MS = 2000;
+constexpr double EGO_STANDSTILL_THRESHOLD = 0.05;  // m/s threshold for standstill detection
 
 /**
  * @brief SumoItsInterface class
@@ -207,10 +208,15 @@ class SumoItsInterface : public rclcpp::Node {
   std::optional<double> ego_target_accel_{std::nullopt};
   double ego_target_steering_ = 0.0;
   double ego_current_speed_ = 0.0;
+  double ego_current_accel_ = 0.0;
+  double ego_current_yaw_rate_ = 0.0;
+  double ego_current_steering_angle_ = 0.0;
+  double ego_current_steering_rate_ = 0.0;
   double ego_pose_x_ = 0.0;
   double ego_pose_y_ = 0.0;
   double ego_pose_yaw_ = 0.0;
   bool ego_pose_initialized_ = false;
+  bool ego_is_standstill_ = true;
 
   utils::MapOrigin sumo_map_origin_;
 
