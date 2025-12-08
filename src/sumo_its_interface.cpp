@@ -14,6 +14,7 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("sumo_config_file", sumo_config_file_, "path to SUMO configuration file", false);
   this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list", false);
   this->declareAndLoadParameter("object_list_topic", object_list_topic_, "topic name for published object list", false);
+  this->declareAndLoadParameter("global_object_list_topic", global_object_list_topic_, "topic name for published global object list", false);
 
   // TraCI server parameters
   this->declareAndLoadParameter("enable_traci_server", enable_traci_server_, "enable the embedded TraCI server for remote clients", false);
@@ -34,6 +35,8 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("ego_radius", ego_radius_, "radius in meters for including objects relative to ego (-1 for unlimited)", false);
   this->declareAndLoadParameter("ego_control_topic", ego_control_topic_, "topic name for ego control commands", false);
   this->declareAndLoadParameter("ego_data_topic", ego_data_topic_, "topic name for published ego data", false);
+  this->declareAndLoadParameter("ego_base_link_offset_x", ego_base_link_offset_x_, "x offset of base_link relative to ego vehicle center", false);
+  this->declareAndLoadParameter("ego_base_link_offset_y", ego_base_link_offset_y_, "y offset of base_link relative to ego vehicle center", false);
 
   // Target frame parameters
   this->declareAndLoadParameter("target_frame_id", target_frame_id_, "target frame ID", false);
@@ -47,6 +50,10 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   ego_target_speed_ = std::max(0.0, ego_spawn_speed_);
   ego_target_steering_ = 0.0;
   ego_target_accel_ = std::nullopt;
+
+  tf_static_broadcaster_ = std::make_shared<tf2_ros::StaticTransformBroadcaster>(this);
+  tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
+
   this->setup();
 }
 
@@ -208,9 +215,17 @@ void SumoItsInterface::setup() {
   RCLCPP_INFO(this->get_logger(), "Publishing clock to '%s'", clock_publisher_->get_topic_name());
   obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>(object_list_topic_, 10);
   RCLCPP_INFO(this->get_logger(), "Publishing object-list to '%s'", obj_publisher_->get_topic_name());
+  global_obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>(global_object_list_topic_, 10);
+  RCLCPP_INFO(this->get_logger(), "Publishing global object-list to '%s'", global_obj_publisher_->get_topic_name());
 
   // timer for repeatedly invoking a callback
   sim_timer_ = this->create_wall_timer(std::chrono::duration<double>(sim_step_ / rt_factor_), std::bind(&SumoItsInterface::simCallback, this));
+
+  if (!utils::loadSumoMapOrigin(sumo_config_file_, sumo_map_origin_, this->get_logger())) {
+    RCLCPP_WARN(this->get_logger(), "Falling back to SUMO (0,0) for sumo_map origin");
+  }
+
+  publishMapTransform();
 
   target_frame_config_ = utils::createTargetFrameConfig(!target_frame_id_.empty(), target_frame_id_, target_frame_origin_utm_x_, target_frame_origin_utm_y_,
                                                         target_frame_origin_yaw_, target_frame_utm_zone_, target_frame_utm_northp_);
@@ -235,6 +250,19 @@ void SumoItsInterface::setup() {
   }
 }
 
+void SumoItsInterface::publishMapTransform() {
+  auto t = utils::computeSumoMapTransform(this->now(), sumo_map_origin_);
+  tf_static_broadcaster_->sendTransform(t);
+  RCLCPP_INFO(this->get_logger(), "Published static transform from %s to sumo_map", t.header.frame_id.c_str());
+
+  if (enable_ego_vehicle_) {
+    utils::BaseLinkOffset offset{ego_base_link_offset_x_, ego_base_link_offset_y_};
+    auto t_base = utils::computeBaseLinkTransform(this->now(), offset);
+    tf_static_broadcaster_->sendTransform(t_base);
+    RCLCPP_INFO(this->get_logger(), "Published static transform from ego_vehicle to base_link");
+  }
+}
+
 void SumoItsInterface::simCallback() {
   // generate and publish clock message
   double sim_time = libsumo::Simulation::getTime();
@@ -247,6 +275,7 @@ void SumoItsInterface::simCallback() {
   // publish object list at specified frequency
   if((obj_freq_ > 0 && (std::fabs(std::remainder(sim_time, (1.0 / obj_freq_))) <= PUBLISH_FREQ_EPSILON)) || sim_time == 0.0) {
     publishObjectList(clock_msg.clock);
+    publishGlobalObjectList(clock_msg.clock);
   }
 
   // apply ego control and step simulation
@@ -300,6 +329,7 @@ void SumoItsInterface::initEgoVehicle() {
   }
 
   // spawn and configure vehicle
+  if (ego_vehicle_type_.empty()) ego_vehicle_type_ = "DEFAULT_VEHTYPE";
   libsumo::Vehicle::add(ego_vehicle_id_, route_id, ego_vehicle_type_, "now", "best",
                         std::to_string(std::max(0.0, ego_spawn_position_)),
                         std::to_string(std::max(0.0, ego_spawn_speed_)));
@@ -324,6 +354,11 @@ void SumoItsInterface::initEgoVehicle() {
   ego_pose_yaw_ = utils::sumoAngleToYaw(libsumo::Vehicle::getAngle(ego_vehicle_id_));
   ego_current_speed_ = std::max(0.0, ego_spawn_speed_);
   ego_pose_initialized_ = true;
+  ego_current_accel_ = 0.0;
+  ego_current_yaw_rate_ = 0.0;
+  ego_current_steering_angle_ = 0.0;
+  ego_current_steering_rate_ = 0.0;
+  ego_is_standstill_ = ego_current_speed_ <= EGO_STANDSTILL_THRESHOLD;
 
   {
     std::lock_guard<std::mutex> lock(ego_command_mutex_);
@@ -381,9 +416,11 @@ void SumoItsInterface::applyEgoControl() {
     target_accel = ego_target_accel_;
     target_steering = ego_target_steering_;
   }
+  target_speed = std::max(0.0, target_speed);
 
   // Update speed
   const double dt = sim_step_;
+  const double prev_speed = ego_current_speed_;
   if (!target_accel.has_value()) {
     ego_current_speed_ = std::max(0.0, target_speed);
   } else {
@@ -394,22 +431,29 @@ void SumoItsInterface::applyEgoControl() {
       ego_current_speed_ = target_speed;
     }
   }
+  ego_current_accel_ = dt > 0.0 ? (ego_current_speed_ - prev_speed) / dt : 0.0;
 
   // Integrate kinematic bicycle model
   const double wheelbase = std::max(0.1, ego_wheelbase_);
   double yaw_rate = 0.0;
-  if (std::abs(target_steering) > 1e-6 && ego_current_speed_ > 1e-6) {
-    yaw_rate = ego_current_speed_ * std::tan(target_steering) / wheelbase;
+  const double prev_steering_angle = ego_current_steering_angle_;
+  ego_current_steering_angle_ = target_steering;
+  if (std::abs(ego_current_steering_angle_) > 1e-6 && ego_current_speed_ > 1e-6) {
+    yaw_rate = ego_current_speed_ * std::tan(ego_current_steering_angle_) / wheelbase;
   }
+  ego_current_yaw_rate_ = yaw_rate;
+  ego_current_steering_rate_ = dt > 0.0 ? (ego_current_steering_angle_ - prev_steering_angle) / dt : 0.0;
 
   const double theta_mid = ego_pose_yaw_ + 0.5 * yaw_rate * dt;
   ego_pose_yaw_ = utils::wrapToPi(ego_pose_yaw_ + yaw_rate * dt);
   ego_pose_x_ += ego_current_speed_ * std::cos(theta_mid) * dt;
   ego_pose_y_ += ego_current_speed_ * std::sin(theta_mid) * dt;
+  ego_is_standstill_ = ego_current_speed_ <= EGO_STANDSTILL_THRESHOLD;
 
   // Update SUMO vehicle position
   try {
     libsumo::Vehicle::moveToXY(ego_vehicle_id_, "", 0, ego_pose_x_, ego_pose_y_, utils::yawToSumoAngle(ego_pose_yaw_), 2);
+    libsumo::Vehicle::setSpeed(ego_vehicle_id_, ego_current_speed_);
   } catch (const libsumo::TraCIException & ex) {
     RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS, "Failed to move ego vehicle: %s", ex.what());
   }
@@ -423,7 +467,10 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
   bool ego_available = enable_ego_vehicle_ && ego_spawned_ && ego_pose_initialized_;
   bool use_base_link_frame = ego_available && !target_frame_config_.enabled;
 
-  utils::EgoFrameConfig ego_config{use_base_link_frame, ego_pose_x_, ego_pose_y_, ego_pose_yaw_};
+  utils::EgoFrameConfig ego_center_config{use_base_link_frame, ego_pose_x_, ego_pose_y_, ego_pose_yaw_};
+  utils::BaseLinkOffset offset{ego_base_link_offset_x_, ego_base_link_offset_y_};
+  utils::EgoFrameConfig ego_config = utils::applyBaseLinkOffset(ego_center_config, offset);
+
   utils::UtmTrackingState utm_state{initial_zone_, initial_northp_};
 
   std::string frame_id = use_base_link_frame ? "base_link" : (target_frame_config_.enabled ? target_frame_config_.frame_id : "unset");
@@ -468,6 +515,12 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     perception_msgs::object_access::setWidth(obj, libsumo::Vehicle::getWidth(id));
     perception_msgs::object_access::setHeight(obj, libsumo::Vehicle::getHeight(id));
     perception_msgs::object_access::setVelLon(obj, libsumo::Vehicle::getSpeed(id));
+    perception_msgs::object_access::setVelLat(obj, libsumo::Vehicle::getLateralSpeed(id));
+    // SUMO's getAcceleration returns the longitudinal acceleration. Lateral acceleration is not directly available.
+    perception_msgs::object_access::setAccLon(obj, libsumo::Vehicle::getAcceleration(id));
+    // Pitch only available in HEXAMOTION Format
+    // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
+    // perception_msgs::object_access::setPitch(obj, -libsumo::Vehicle::getSlope(id) * M_PI / 180.0);
     perception_msgs::object_access::setX(obj, transform.x);
     perception_msgs::object_access::setY(obj, transform.y);
     perception_msgs::object_access::setYaw(obj, transform.yaw);
@@ -489,57 +542,122 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
   publishEgoData(rostime);
 }
 
+void SumoItsInterface::publishGlobalObjectList(builtin_interfaces::msg::Time rostime) {
+  if (!global_obj_publisher_) {
+    return;
+  }
+
+  perception_msgs::msg::ObjectList list;
+  list.header.stamp = rostime;
+
+  utils::EgoFrameConfig ego_frame{};
+  utils::UtmTrackingState utm_state{initial_zone_, initial_northp_};
+  std::string frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "unset";
+
+  auto vehicles = libsumo::Vehicle::getIDList();
+
+  for (const auto &id : vehicles) {
+    const auto pos = libsumo::Vehicle::getPosition(id);
+    const double angle_rad = utils::sumoAngleToYaw(libsumo::Vehicle::getAngle(id));
+
+    const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_frame, target_frame_config_, frame_id,
+                                                   utm_state, this->get_logger(), id);
+
+    if (!transform.success) {
+      RCLCPP_WARN(this->get_logger(), "Failed to transform object '%s' to target frame for global list", id.c_str());
+      continue;
+    }
+
+    list.header.frame_id = transform.frame_id;
+
+    perception_msgs::msg::Object obj;
+    perception_msgs::object_access::initializeState(obj, perception_msgs::msg::ISCACTR::MODEL_ID);
+
+    obj.state.header.stamp = rostime;
+    obj.state.header.frame_id = transform.frame_id;
+    obj.id = std::hash<std::string>{}(id);
+    obj.existence_probability = 1.0;
+
+    perception_msgs::object_access::setLength(obj, libsumo::Vehicle::getLength(id));
+    perception_msgs::object_access::setWidth(obj, libsumo::Vehicle::getWidth(id));
+    perception_msgs::object_access::setHeight(obj, libsumo::Vehicle::getHeight(id));
+    perception_msgs::object_access::setVelLon(obj, libsumo::Vehicle::getSpeed(id));
+    perception_msgs::object_access::setVelLat(obj, libsumo::Vehicle::getLateralSpeed(id));
+    // SUMO's getAcceleration returns the longitudinal acceleration. Lateral acceleration is not directly available.
+    perception_msgs::object_access::setAccLon(obj, libsumo::Vehicle::getAcceleration(id));
+    // Pitch only available in HEXAMOTION Format
+    // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
+    // perception_msgs::object_access::setPitch(obj, -libsumo::Vehicle::getSlope(id) * M_PI / 180.0);
+    perception_msgs::object_access::setX(obj, transform.x);
+    perception_msgs::object_access::setY(obj, transform.y);
+    perception_msgs::object_access::setYaw(obj, transform.yaw);
+
+    auto cls = utils::classifySumoVehicleType(libsumo::Vehicle::getTypeID(id));
+    obj.state.classifications.push_back(cls);
+
+    if (!list.header.frame_id.empty()) {
+      list.objects.push_back(obj);
+    }
+  }
+
+  initial_zone_ = utm_state.initial_zone;
+  initial_northp_ = utm_state.initial_northp;
+
+  if (list.header.frame_id.empty()) {
+    list.header.frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "sumo_map";
+  }
+
+  global_obj_publisher_->publish(list);
+}
+
 
 void SumoItsInterface::publishEgoData(const builtin_interfaces::msg::Time & rostime) {
   if (!enable_ego_vehicle_ || !ego_spawned_ || !ego_data_pub_) {
     return;
   }
 
+  if (!ego_pose_initialized_) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
+                         "Cannot publish ego data: pose not initialized yet");
+    return;
+  }
+
   perception_msgs::msg::EgoData ego_msg;
   ego_msg.header.stamp = rostime;
+  ego_msg.header.frame_id = "ego_vehicle";
 
   perception_msgs::object_access::initializeState(ego_msg.state, perception_msgs::msg::EGO::MODEL_ID);
-  ego_msg.state.header.stamp = rostime;
+  ego_msg.state.header = ego_msg.header;
 
-  try {
-    const auto pos = libsumo::Vehicle::getPosition(ego_vehicle_id_);
-    const double angle_rad = utils::sumoAngleToYaw(libsumo::Vehicle::getAngle(ego_vehicle_id_));
+  perception_msgs::object_access::setX(ego_msg.state, 0.0);
+  perception_msgs::object_access::setY(ego_msg.state, 0.0);
+  perception_msgs::object_access::setZ(ego_msg.state, 0.0);
+  perception_msgs::object_access::setRoll(ego_msg.state, 0.0);
+  perception_msgs::object_access::setYaw(ego_msg.state, 0.0);
+  perception_msgs::object_access::setVelLon(ego_msg.state, ego_current_speed_);
+  perception_msgs::object_access::setVelLat(ego_msg.state, 0.0);
+  perception_msgs::object_access::setAccLon(ego_msg.state, ego_current_accel_);
+  perception_msgs::object_access::setAccLat(ego_msg.state, 0.0);
+  perception_msgs::object_access::setYawRate(ego_msg.state, ego_current_yaw_rate_);
+  perception_msgs::object_access::setSteeringAngleAck(ego_msg.state, ego_current_steering_angle_);
+  perception_msgs::object_access::setSteeringAngleRateAck(ego_msg.state, ego_current_steering_rate_);
+  perception_msgs::object_access::setStandstill(ego_msg, ego_is_standstill_);
+  // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
+  perception_msgs::object_access::setPitch(ego_msg.state, -libsumo::Vehicle::getSlope(ego_vehicle_id_) * M_PI / 180.0);
 
-    utils::EgoFrameConfig ego_frame{};  // base_link is not used for ego data publishing
-    utils::UtmTrackingState utm_state{initial_zone_, initial_northp_};
+  auto type = libsumo::Vehicle::getTypeID(ego_vehicle_id_);
+  ego_msg.state.classifications.push_back(utils::classifySumoVehicleType(type));
+  ego_msg.vehicle_id = std::hash<std::string>{}(ego_vehicle_id_);
+  ego_msg.length = libsumo::Vehicle::getLength(ego_vehicle_id_);
+  ego_msg.width = libsumo::Vehicle::getWidth(ego_vehicle_id_);
+  ego_msg.height = libsumo::Vehicle::getHeight(ego_vehicle_id_);
 
-    std::string frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "unset";
-    const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_frame, target_frame_config_, frame_id,
-                                                  utm_state, this->get_logger(), ego_vehicle_id_);
 
-    if (!transform.success) {
-      RCLCPP_WARN(this->get_logger(), "Failed to transform ego vehicle '%s' to target frame", ego_vehicle_id_.c_str());
-      return;
-    }
+  ego_data_pub_->publish(ego_msg);
 
-    initial_zone_ = utm_state.initial_zone;
-    initial_northp_ = utm_state.initial_northp;
-
-    ego_msg.header.frame_id = frame_id;
-    ego_msg.state.header.frame_id = frame_id;
-
-    perception_msgs::object_access::setX(ego_msg.state, transform.x);
-    perception_msgs::object_access::setY(ego_msg.state, transform.y);
-    perception_msgs::object_access::setYaw(ego_msg.state, transform.yaw);
-    perception_msgs::object_access::setVelLon(ego_msg.state, libsumo::Vehicle::getSpeed(ego_vehicle_id_));
-
-    auto type = libsumo::Vehicle::getTypeID(ego_vehicle_id_);
-    ego_msg.state.classifications.push_back(utils::classifySumoVehicleType(type));
-
-    ego_msg.vehicle_id = std::hash<std::string>{}(ego_vehicle_id_);
-    ego_msg.length = libsumo::Vehicle::getLength(ego_vehicle_id_);
-    ego_msg.width = libsumo::Vehicle::getWidth(ego_vehicle_id_);
-    ego_msg.height = libsumo::Vehicle::getHeight(ego_vehicle_id_);
-
-    ego_data_pub_->publish(ego_msg);
-  } catch (const libsumo::TraCIException & ex) {
-    RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS, "Failed to publish ego data: %s", ex.what());
-  }
+  // Publish dynamic transform sumo_map -> ego_vehicle
+  auto t = utils::computeEgoVehicleTransform(rostime, ego_pose_x_, ego_pose_y_, ego_pose_yaw_);
+  tf_broadcaster_->sendTransform(t);
 }
 
 }  // namespace sumo_its_interface

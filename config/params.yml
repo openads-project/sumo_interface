@@ -3,22 +3,23 @@
     # Simulation settings
     headless_mode: false
     realtime_factor: 1.0
-    sim_step: 0.05
+    sim_step: 0.01
     enable_traci_server: false
     traci_server_port: 8813
     traci_server_num_clients: 0
     object_list_topic: "~/object_list"
+    global_object_list_topic: "~/global_object_list"
 
     # Simulation scenario configuration
-    sumo_config_file: /docker-ros/additional-files/example/sumo.sumocfg
+    sumo_config_file: /docker-ros/additional-files/Campus/campus.sumocfg
 
     # ROS Interface settings
     objects_frequency: 10.0
 
     # ego_vehicle settings
-    enable_ego_vehicle: false
+    enable_ego_vehicle: true
     ego_vehicle_id: "ego"
-    ego_vehicle_type: "car"
+    ego_vehicle_type: "DEFAULT_VEHTYPE"
     ego_spawn_lane_id: "" # e.g. ":A1_1_0" or "edge_id"
     ego_spawn_position: 0.0
     ego_spawn_speed: 0.0
@@ -29,6 +30,8 @@
     ego_vehicle_width: -1.0     # if negative takes sumo default width of 1.8
     ego_vehicle_height: -1.0    # if negative takes sumo default height of 1.5
     ego_radius: 20.0            # if negative, all vehicles are considered
+    ego_base_link_offset_x: 0.0
+    ego_base_link_offset_y: 0.0
 
     # Optional target frame settings
     target_frame_id: ""

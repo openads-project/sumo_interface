@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cmath>
+#include <cstdio>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <utility>
@@ -9,15 +11,16 @@
 
 #include <libsumo/libsumo.h>
 
-#include <rclcpp/rclcpp.hpp>
-
 #include <perception_msgs/msg/object_classification.hpp>
 
+#include <rclcpp/rclcpp.hpp>
 #include <tf2/LinearMath/Matrix3x3.h>
 #include <tf2/LinearMath/Transform.h>
 #include <tf2/LinearMath/Vector3.h>
 #include <tf2/utils.h>
+#include <geometry_msgs/msg/transform_stamped.hpp>
 
+#include <tinyxml2.h>
 
 namespace sumo_its_interface::utils {
 
@@ -45,6 +48,12 @@ struct EgoFrameConfig {
   double yaw = 0.0;
 };
 
+struct BaseLinkOffset {
+  double x = 0.0;
+  double y = 0.0;
+  double yaw = 0.0;
+};
+
 struct TransformResult {
   bool success = false;
   double x = 0.0;
@@ -58,6 +67,18 @@ struct UtmTrackingState {
   bool initial_northp = true;
 };
 
+struct MapOrigin {
+  double utm_x = 0.0;
+  double utm_y = 0.0;
+  int utm_zone = 0;
+  bool utm_northp = true;
+  bool valid = false;
+};
+
+bool loadSumoMapOrigin(const std::string &sumo_config_file,
+                       MapOrigin &origin,
+                       const rclcpp::Logger &logger);
+
 TargetFrameConfig createTargetFrameConfig(bool enabled,
                                           const std::string &frame_id,
                                           double origin_utm_x,
@@ -65,6 +86,19 @@ TargetFrameConfig createTargetFrameConfig(bool enabled,
                                           double yaw_deg,
                                           int utm_zone,
                                           bool utm_northp);
+
+geometry_msgs::msg::TransformStamped computeSumoMapTransform(const rclcpp::Time& now,
+                                                             const MapOrigin& origin);
+
+geometry_msgs::msg::TransformStamped computeEgoVehicleTransform(
+    const rclcpp::Time& now,
+    double ego_x, double ego_y, double ego_yaw);
+
+geometry_msgs::msg::TransformStamped computeBaseLinkTransform(
+    const rclcpp::Time& now,
+    const BaseLinkOffset& offset);
+
+EgoFrameConfig applyBaseLinkOffset(const EgoFrameConfig& ego_center, const BaseLinkOffset& offset);
 
 /// Projects SUMO cartesian coordinates to the appropriate output frame.
 TransformResult transformToFrame(double sumo_x,

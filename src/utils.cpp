@@ -23,6 +23,29 @@ double wrapToPi(double angle) {
   return angle - M_PI;
 }
 
+struct UtmCoordinates {
+  double x = 0.0;
+  double y = 0.0;
+  int zone = 0;
+  bool northp = true;
+};
+
+UtmCoordinates toUTM(double sumo_x, double sumo_y) {
+  const auto geo_pos = libsumo::Simulation::convertGeo(sumo_x, sumo_y);
+  UtmCoordinates utm;
+  double conv_angle = 0.0;
+  double k = 1.0;
+  GeographicLib::UTMUPS::Forward(
+    geo_pos.y, geo_pos.x, utm.zone, utm.northp, utm.x, utm.y, conv_angle, k);
+  return utm;
+}
+
+tf2::Transform make2DTransform(double x, double y, double yaw) {
+  tf2::Quaternion q;
+  q.setRPY(0.0, 0.0, yaw);
+  return tf2::Transform(q, tf2::Vector3(x, y, 0.0));
+}
+
 TargetFrameConfig createTargetFrameConfig(bool enabled,
                                           const std::string &frame_id,
                                           double origin_utm_x,
@@ -41,30 +64,93 @@ TargetFrameConfig createTargetFrameConfig(bool enabled,
   return config;
 }
 
-namespace {
-struct UtmCoordinates {
-  double x = 0.0;
-  double y = 0.0;
-  int zone = 0;
-  bool northp = true;
-};
+geometry_msgs::msg::TransformStamped computeSumoMapTransform(const rclcpp::Time& now,
+                                                             const MapOrigin& origin) {
+  int zone = origin.utm_zone;
+  bool northp = origin.utm_northp;
+  double x = origin.utm_x;
+  double y = origin.utm_y;
 
-UtmCoordinates toUTM(double sumo_x, double sumo_y) {
-  const auto geo_pos = libsumo::Simulation::convertGeo(sumo_x, sumo_y);
-  UtmCoordinates utm;
-  double conv_angle = 0.0;
-  double k = 1.0;
-  GeographicLib::UTMUPS::Forward(
-    geo_pos.x, geo_pos.y, utm.zone, utm.northp, utm.x, utm.y, conv_angle, k);
-  return utm;
+  if (!origin.valid) {
+    auto geo_pos = libsumo::Simulation::convertGeo(0.0, 0.0);
+    double gamma = 0.0;
+    double k = 1.0;
+    GeographicLib::UTMUPS::Forward(geo_pos.y, geo_pos.x, zone, northp, x, y, gamma, k);
+  }
+
+  std::string utm_frame = "utm_" + std::to_string(zone) + (northp ? "N" : "S");
+
+  geometry_msgs::msg::TransformStamped t;
+  t.header.stamp = now;
+  t.header.frame_id = utm_frame;
+  t.child_frame_id = "sumo_map";
+
+  t.transform.translation.x = x;
+  t.transform.translation.y = y;
+  t.transform.translation.z = 0.0;
+
+  return t;
 }
 
-tf2::Transform make2DTransform(double x, double y, double yaw) {
+geometry_msgs::msg::TransformStamped computeEgoVehicleTransform(
+    const rclcpp::Time& now,
+    double ego_x, double ego_y, double ego_yaw) {
+  
+  geometry_msgs::msg::TransformStamped t;
+  t.header.stamp = now;
+  t.header.frame_id = "sumo_map";
+  t.child_frame_id = "ego_vehicle";
+
+  t.transform.translation.x = ego_x;
+  t.transform.translation.y = ego_y;
+  t.transform.translation.z = 0.0;
+
   tf2::Quaternion q;
-  q.setRPY(0.0, 0.0, yaw);
-  return tf2::Transform(q, tf2::Vector3(x, y, 0.0));
+  q.setRPY(0, 0, ego_yaw);
+  t.transform.rotation.x = q.x();
+  t.transform.rotation.y = q.y();
+  t.transform.rotation.z = q.z();
+  t.transform.rotation.w = q.w();
+
+  return t;
 }
-}  // namespace
+
+geometry_msgs::msg::TransformStamped computeBaseLinkTransform(
+    const rclcpp::Time& now,
+    const BaseLinkOffset& offset) {
+  
+  geometry_msgs::msg::TransformStamped t;
+  t.header.stamp = now;
+  t.header.frame_id = "ego_vehicle";
+  t.child_frame_id = "base_link";
+
+  t.transform.translation.x = offset.x;
+  t.transform.translation.y = offset.y;
+  t.transform.translation.z = 0.0;
+
+  return t;
+}
+
+EgoFrameConfig applyBaseLinkOffset(const EgoFrameConfig& ego_center, const BaseLinkOffset& offset) {
+  if (!ego_center.enabled) return ego_center;
+
+  // Calculate base_link pose in world
+  // base_link_in_world = ego_center_in_world * offset_in_ego
+
+  tf2::Transform ego_in_world = make2DTransform(ego_center.x, ego_center.y, ego_center.yaw);
+  tf2::Transform offset_in_ego = make2DTransform(offset.x, offset.y, offset.yaw);
+  tf2::Transform base_link_in_world = ego_in_world * offset_in_ego;
+
+  EgoFrameConfig base_link_config;
+  base_link_config.enabled = true;
+  const tf2::Vector3& origin = base_link_in_world.getOrigin();
+  base_link_config.x = origin.x();
+  base_link_config.y = origin.y();
+  base_link_config.yaw = wrapToPi(tf2::getYaw(base_link_in_world.getRotation()));
+  
+  return base_link_config;
+}
+
 
 TransformResult transformToFrame(double sumo_x,
                                  double sumo_y,
@@ -78,7 +164,6 @@ TransformResult transformToFrame(double sumo_x,
   TransformResult result{};
 
   // Prefer base_link coordinates when requested and no explicit target frame is active.
-  // tf2 handles both the relative translation and orientation normalization here.
   if (ego_config.enabled && !target_config.enabled) {
     const tf2::Transform ego_in_world = make2DTransform(ego_config.x, ego_config.y, ego_config.yaw);
     const tf2::Transform object_in_world = make2DTransform(sumo_x, sumo_y, angle_rad);
@@ -120,11 +205,17 @@ TransformResult transformToFrame(double sumo_x,
     return result;
   }
 
-  if (frame_id == "unset") {
-    frame_id = "utm_" + std::to_string(utm.zone) + (utm.northp ? "N" : "S");
-    utm_state.initial_zone = utm.zone;
-    utm_state.initial_northp = utm.northp;
-  } else if (utm_state.initial_zone != -1) {
+  if (frame_id == "unset" || frame_id == "sumo_map") {
+    if (frame_id == "unset") frame_id = "sumo_map";
+    result.x = sumo_x;
+    result.y = sumo_y;
+    result.yaw = angle_rad;
+    result.frame_id = frame_id;
+    result.success = true;
+    return result;
+  }
+
+  if (utm_state.initial_zone != -1) {
     if (utm.zone != utm_state.initial_zone || utm.northp != utm_state.initial_northp) {
       RCLCPP_ERROR_STREAM(logger,
         "Vehicle '" << object_id << "' crossed UTM zone boundary");
@@ -204,6 +295,80 @@ perception_msgs::msg::ObjectClassification classifySumoVehicleType(const std::st
   }
 
   return cls;
+}
+
+bool loadSumoMapOrigin(const std::string &sumo_config_file,
+                       MapOrigin &origin,
+                       const rclcpp::Logger &logger) {
+  tinyxml2::XMLDocument cfg;
+  if (cfg.LoadFile(sumo_config_file.c_str()) != tinyxml2::XML_SUCCESS) {
+    RCLCPP_WARN(logger, "Unable to load SUMO config '%s'", sumo_config_file.c_str());
+    origin = {};
+    return false;
+  }
+
+  const auto *configuration = cfg.FirstChildElement("configuration");
+  const auto *input = configuration ? configuration->FirstChildElement("input") : nullptr;
+  const auto *net_elem = input ? input->FirstChildElement("net-file") : nullptr;
+  if (!net_elem) {
+    RCLCPP_WARN(logger, "Missing <net-file> entry in '%s'", sumo_config_file.c_str());
+    origin = {};
+    return false;
+  }
+
+  const char *net_value = net_elem->Attribute("value");
+  if (!net_value) {
+    RCLCPP_WARN(logger, "Missing net-file value in '%s'", sumo_config_file.c_str());
+    origin = {};
+    return false;
+  }
+
+  const auto config_dir = std::filesystem::path(sumo_config_file).parent_path();
+  const auto net_path = (config_dir / net_value).lexically_normal();
+
+  tinyxml2::XMLDocument net_doc;
+  if (net_doc.LoadFile(net_path.c_str()) != tinyxml2::XML_SUCCESS) {
+    RCLCPP_WARN(logger, "Unable to load net file '%s'", net_path.c_str());
+    origin = {};
+    return false;
+  }
+
+  const auto *net_root = net_doc.FirstChildElement("net");
+  const auto *location_root = net_root ? net_root->FirstChildElement("location") : nullptr;
+  const char *conv_boundary = location_root ? location_root->Attribute("convBoundary") : nullptr;
+  if (!conv_boundary) {
+    RCLCPP_WARN(logger, "Missing convBoundary in net file '%s'", net_path.c_str());
+    origin = {};
+    return false;
+  }
+
+  double conv_min_x = 0.0;
+  double conv_min_y = 0.0;
+  double conv_max_x = 0.0;
+  double conv_max_y = 0.0;
+  if (std::sscanf(conv_boundary, "%lf,%lf,%lf,%lf",
+                  &conv_min_x, &conv_min_y, &conv_max_x, &conv_max_y) != 4) {
+    RCLCPP_WARN(logger, "Failed to parse convBoundary '%s'", conv_boundary);
+    origin = {};
+    return false;
+  }
+
+  auto geo_origin = libsumo::Simulation::convertGeo(conv_min_x, conv_min_y);
+
+  double gamma = 0.0;
+  double k = 1.0;
+  GeographicLib::UTMUPS::Forward(geo_origin.y, geo_origin.x,
+                                 origin.utm_zone, origin.utm_northp,
+                                 origin.utm_x, origin.utm_y, gamma, k);
+  origin.valid = true;
+
+  RCLCPP_INFO(logger,
+              "Using SUMO map origin derived from '%s' convBoundary min (%.2f, %.2f) "
+              "-> lat %.6f, lon %.6f (zone %d%s)",
+              net_path.c_str(), conv_min_x, conv_min_y,
+              geo_origin.y, geo_origin.x,
+              origin.utm_zone, origin.utm_northp ? "N" : "S");
+  return true;
 }
 
 }  // namespace sumo_its_interface::utils

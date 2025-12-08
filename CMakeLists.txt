@@ -18,6 +18,7 @@ find_package(ackermann_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(tf2 REQUIRED)
+find_package(tinyxml2 REQUIRED)
 
 set(TARGET_NAME sumo_its_interface)
 
@@ -46,6 +47,7 @@ find_library(SUMOCPP_LIB sumocpp)
 target_link_libraries(${TARGET_NAME}
   ${SUMOCPP_LIB}
   ${GeographicLib_LIBRARIES}
+  tinyxml2::tinyxml2
 )
 
 install(TARGETS ${TARGET_NAME}
