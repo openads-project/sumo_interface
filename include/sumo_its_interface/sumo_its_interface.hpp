@@ -202,6 +202,7 @@ class SumoItsInterface : public rclcpp::Node {
   std::string ego_data_topic_ = "~/ego_data";
   double ego_base_link_offset_x_;
   double ego_base_link_offset_y_;
+  std::vector<int64_t> ego_vehicle_color_{255, 0, 0, 255};
 
   std::mutex ego_command_mutex_;
   double ego_target_speed_ = 0.0;

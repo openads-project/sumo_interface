@@ -347,6 +347,25 @@ void SumoItsInterface::initEgoVehicle() {
     libsumo::Vehicle::setHeight(ego_vehicle_id_, ego_vehicle_height_);
   }
 
+  // Set ego color in SUMO GUI if a valid color is provided
+  if (!ego_vehicle_color_.empty()) {
+    if (ego_vehicle_color_.size() < 3) {
+      RCLCPP_WARN(this->get_logger(), "ego_vehicle_color expects 3 or 4 values (RGBA), got %zu; skipping color override", ego_vehicle_color_.size());
+    } else {
+      auto clamp_channel = [](int64_t value) {
+        return static_cast<int>(std::clamp<int64_t>(value, 0, 255));
+      };
+
+      const int r = clamp_channel(ego_vehicle_color_[0]);
+      const int g = clamp_channel(ego_vehicle_color_[1]);
+      const int b = clamp_channel(ego_vehicle_color_[2]);
+      const int a = ego_vehicle_color_.size() > 3 ? clamp_channel(ego_vehicle_color_[3]) : 255;
+
+      libsumo::Vehicle::setColor(ego_vehicle_id_, libsumo::TraCIColor{r, g, b, a});
+      RCLCPP_INFO(this->get_logger(), "Set ego vehicle color to RGBA(%d, %d, %d, %d)", r, g, b, a);
+    }
+  }
+
   // initialize ego data
   auto pos = libsumo::Vehicle::getPosition(ego_vehicle_id_);
   ego_pose_x_ = pos.x;
