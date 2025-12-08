@@ -15,7 +15,7 @@
 #define HAVE_LIBSUMOGUI
 #include <libsumo/libsumo.h>
 
-#include <ackermann_msgs/msg/ackermann_drive.hpp>
+#include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
 
 #include <rclcpp/rclcpp.hpp>
 
@@ -119,7 +119,7 @@ class SumoItsInterface : public rclcpp::Node {
   /**
    * @brief Handles incoming ego control commands
    */
-  void handleEgoControl(const ackermann_msgs::msg::AckermannDrive::SharedPtr msg);
+  void handleEgoControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg);
 
  private:
   /**

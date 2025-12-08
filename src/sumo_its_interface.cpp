@@ -242,7 +242,7 @@ void SumoItsInterface::setup() {
   if (enable_ego_vehicle_) {
     ego_data_pub_ = this->create_publisher<perception_msgs::msg::EgoData>(ego_data_topic_, 10);
     RCLCPP_INFO(this->get_logger(), "Publishing ego data to '%s'", ego_data_pub_->get_topic_name());
-    ego_control_sub_ = this->create_subscription<ackermann_msgs::msg::AckermannDrive>(
+    ego_control_sub_ = this->create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
       ego_control_topic_, 10,
       std::bind(&SumoItsInterface::handleEgoControl, this, std::placeholders::_1));
     RCLCPP_INFO(this->get_logger(), "Subscribed to ego control topic: '%s'", ego_control_topic_.c_str());
@@ -375,7 +375,7 @@ void SumoItsInterface::initEgoVehicle() {
 }
 
 
-void SumoItsInterface::handleEgoControl(const ackermann_msgs::msg::AckermannDrive::SharedPtr msg) {
+void SumoItsInterface::handleEgoControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg) {
   if (!enable_ego_vehicle_) return;
 
   if (!ego_spawned_) {
@@ -384,9 +384,9 @@ void SumoItsInterface::handleEgoControl(const ackermann_msgs::msg::AckermannDriv
   }
 
   std::lock_guard<std::mutex> lock(ego_command_mutex_);
-  ego_target_speed_ = msg->speed;
-  ego_target_accel_ = msg->acceleration;
-  ego_target_steering_ = msg->steering_angle;
+  ego_target_speed_ = msg->drive.speed;
+  ego_target_accel_ = msg->drive.acceleration;
+  ego_target_steering_ = msg->drive.steering_angle;
 }
 
 
