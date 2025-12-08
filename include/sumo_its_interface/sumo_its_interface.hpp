@@ -155,7 +155,7 @@ class SumoItsInterface : public rclcpp::Node {
   /**
    * @brief Subscription for ego control commands
    */
-  rclcpp::Subscription<ackermann_msgs::msg::AckermannDrive>::SharedPtr ego_control_sub_;
+  rclcpp::Subscription<ackermann_msgs::msg::AckermannDriveStamped>::SharedPtr ego_control_sub_;
 
   // Frame configuration variables
   utils::TargetFrameConfig target_frame_config_;
