@@ -160,13 +160,13 @@ rcl_interfaces::msg::SetParametersResult SumoItsInterface::parametersCallback(co
 
 
 void SumoItsInterface::setup() {
-  // validate parameters
+  // Validate parameters
   if (sim_step_ <= 0.0 || rt_factor_ <= 0.0) {
     RCLCPP_FATAL(get_logger(), "Invalid simulation parameters: step=%f, rt_factor=%f, both need to be >= 0.0", sim_step_, rt_factor_);
     exit(EXIT_FAILURE);
   }
 
-  // init sumo
+  // Initialize SUMO
   RCLCPP_INFO(this->get_logger(), "SUMO ITS interface node started");
   const std::string sumo_command = headless_mode_ ? "sumo" : "sumo-gui";
 
@@ -212,10 +212,10 @@ void SumoItsInterface::setup() {
   auto result = start_future.get();
   RCLCPP_INFO(this->get_logger(), "Started: %s", result.second.c_str());
 
-  // callback for dynamic parameter configuration
+  // Callback for dynamic parameter configuration
   parameters_callback_ = this->add_on_set_parameters_callback(std::bind(&SumoItsInterface::parametersCallback, this, std::placeholders::_1));
 
-  // publisher for publishing outgoing messages
+  // Publisher for publishing outgoing messages
   clock_publisher_ = this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 10);
   RCLCPP_INFO(this->get_logger(), "Publishing clock to '%s'", clock_publisher_->get_topic_name());
   obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>(object_list_topic_, 10);
@@ -223,7 +223,7 @@ void SumoItsInterface::setup() {
   global_obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>(global_object_list_topic_, 10);
   RCLCPP_INFO(this->get_logger(), "Publishing global object-list to '%s'", global_obj_publisher_->get_topic_name());
 
-  // timer for repeatedly invoking a callback
+  // Timer for repeatedly invoking a callback
   sim_timer_ = this->create_wall_timer(std::chrono::duration<double>(sim_step_ / rt_factor_), std::bind(&SumoItsInterface::simCallback, this));
 
   if (!utils::loadSumoMapOrigin(sumo_config_file_, sumo_map_origin_, this->get_logger())) {
@@ -243,7 +243,7 @@ void SumoItsInterface::setup() {
                 target_frame_config_.frame_id.c_str(), target_frame_config_.origin_utm_x, target_frame_config_.origin_utm_y, target_frame_origin_yaw_);
   }
 
-  // setup ego vehicle if enabled
+  // Setup ego vehicle if enabled
   if (enable_ego_vehicle_) {
     ego_data_pub_ = this->create_publisher<perception_msgs::msg::EgoData>(ego_data_topic_, 10);
     RCLCPP_INFO(this->get_logger(), "Publishing ego data to '%s'", ego_data_pub_->get_topic_name());
@@ -269,7 +269,7 @@ void SumoItsInterface::publishMapTransform() {
 }
 
 void SumoItsInterface::simCallback() {
-  // generate and publish clock message
+  // Generate and publish clock message
   double sim_time = libsumo::Simulation::getTime();
   RCLCPP_DEBUG(this->get_logger(), "SUMO simulation time: %f", sim_time);
   rosgraph_msgs::msg::Clock clock_msg;
@@ -277,13 +277,13 @@ void SumoItsInterface::simCallback() {
   clock_msg.clock.nanosec = static_cast<uint32_t>((sim_time - clock_msg.clock.sec) * 1e9);
   clock_publisher_->publish(clock_msg);
   
-  // publish object list at specified frequency
+  // Publish object list at specified frequency
   if((obj_freq_ > 0 && (std::fabs(std::remainder(sim_time, (1.0 / obj_freq_))) <= PUBLISH_FREQ_EPSILON)) || sim_time == 0.0) {
     publishObjectList(clock_msg.clock);
     publishGlobalObjectList(clock_msg.clock);
   }
 
-  // apply ego control and step simulation
+  // Apply ego control and step simulation
   applyEgoControl();
   libsumo::Simulation::step();
 }
@@ -297,7 +297,7 @@ void SumoItsInterface::initEgoVehicle() {
     return;
   }
 
-  // resolve spawn lane to non-internal lane
+  // Resolve spawn lane to non-internal lane
   auto resolved_lane = utils::resolveToNonInternalLane(ego_spawn_lane_id_);
   if (!resolved_lane.has_value()) {
     RCLCPP_ERROR(this->get_logger(), "Unable to resolve spawn lane '%s' to non-internal lane", ego_spawn_lane_id_.c_str());
@@ -317,7 +317,7 @@ void SumoItsInterface::initEgoVehicle() {
     return;
   }
 
-  // create a route starting from this edge
+  // Create a route starting from this edge
   const std::string route_id = ego_vehicle_id_ + "_route";
   const auto route_ids = libsumo::Route::getIDList();
   if (std::find(route_ids.begin(), route_ids.end(), route_id) == route_ids.end()) {
@@ -325,7 +325,7 @@ void SumoItsInterface::initEgoVehicle() {
     RCLCPP_INFO(this->get_logger(), "Created ego route '%s' on edge '%s'", route_id.c_str(), spawn_edge.c_str());
   }
 
-  // check if vehicle already exists
+  // Check if vehicle already exists
   const auto vehicle_ids = libsumo::Vehicle::getIDList();
   if (std::find(vehicle_ids.begin(), vehicle_ids.end(), ego_vehicle_id_) != vehicle_ids.end()) {
     RCLCPP_WARN(this->get_logger(), "Ego vehicle '%s' already exists, reusing", ego_vehicle_id_.c_str());
@@ -333,7 +333,7 @@ void SumoItsInterface::initEgoVehicle() {
     return;
   }
 
-  // spawn and configure vehicle
+  // Spawn and configure vehicle
   if (ego_vehicle_type_.empty()) ego_vehicle_type_ = "DEFAULT_VEHTYPE";
   libsumo::Vehicle::add(ego_vehicle_id_, route_id, ego_vehicle_type_, "now", "best",
                         std::to_string(std::max(0.0, ego_spawn_position_)),
@@ -371,7 +371,7 @@ void SumoItsInterface::initEgoVehicle() {
     }
   }
 
-  // initialize ego data
+  // Initialize ego data
   auto pos = libsumo::Vehicle::getPosition(ego_vehicle_id_);
   ego_pose_x_ = pos.x;
   ego_pose_y_ = pos.y;
@@ -416,6 +416,18 @@ void SumoItsInterface::handleEgoControl(const ackermann_msgs::msg::AckermannDriv
 
 void SumoItsInterface::applyEgoControl() {
   if (!enable_ego_vehicle_ || !ego_spawned_) return;
+
+  // Ensure context subscription
+if (!context_subscribed_) {
+  try {
+    std::vector<int> vars = {libsumo::VAR_POSITION};
+    libsumo::Vehicle::subscribeContext(ego_vehicle_id_, libsumo::CMD_GET_VEHICLE_VARIABLE, COLLISION_CHECK_RADIUS, vars);
+    context_subscribed_ = true;
+  } catch (const libsumo::TraCIException & ex) {
+    RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), 1000, 
+      "Failed to subscribe to ego context: %s", ex.what());
+  }
+  }
 
   // Initialize pose if needed
   if (!ego_pose_initialized_) {
@@ -469,9 +481,25 @@ void SumoItsInterface::applyEgoControl() {
   ego_current_steering_rate_ = dt > 0.0 ? (ego_current_steering_angle_ - prev_steering_angle) / dt : 0.0;
 
   const double theta_mid = ego_pose_yaw_ + 0.5 * yaw_rate * dt;
-  ego_pose_yaw_ = utils::wrapToPi(ego_pose_yaw_ + yaw_rate * dt);
-  ego_pose_x_ += ego_current_speed_ * std::cos(theta_mid) * dt;
-  ego_pose_y_ += ego_current_speed_ * std::sin(theta_mid) * dt;
+  const double proposed_yaw = utils::wrapToPi(ego_pose_yaw_ + yaw_rate * dt);
+  const double proposed_x = ego_pose_x_ + ego_current_speed_ * std::cos(theta_mid) * dt;
+  const double proposed_y = ego_pose_y_ + ego_current_speed_ * std::sin(theta_mid) * dt;
+
+  // Collision check
+  if (wouldCollide(proposed_x, proposed_y, proposed_yaw)) {
+    ego_current_speed_ = 0.0;
+    ego_current_accel_ = 0.0;
+    ego_current_yaw_rate_ = 0.0;
+    ego_current_steering_rate_ = 0.0;
+    ego_is_standstill_ = true;
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
+                         "Collision predicted at (%.2f, %.2f); stopping ego vehicle", proposed_x, proposed_y);
+    return;
+  }
+
+  ego_pose_yaw_ = proposed_yaw;
+  ego_pose_x_ = proposed_x;
+  ego_pose_y_ = proposed_y;
   ego_is_standstill_ = ego_current_speed_ <= EGO_STANDSTILL_THRESHOLD;
 
   // Update SUMO vehicle position
@@ -682,6 +710,47 @@ void SumoItsInterface::publishEgoData(const builtin_interfaces::msg::Time & rost
   // Publish dynamic transform sumo_map -> ego_vehicle
   auto t = utils::computeEgoVehicleTransform(rostime, ego_pose_x_, ego_pose_y_, ego_pose_yaw_);
   tf_broadcaster_->sendTransform(t);
+}
+
+bool SumoItsInterface::wouldCollide(double x, double y, double /*yaw*/) const {
+  // Calculate half-diagonal for a conservative circle check
+  double ego_half_diag = std::sqrt(std::pow(ego_vehicle_length_ * 0.5, 2) + std::pow(ego_vehicle_width_ * 0.5, 2));
+  double ego_collision_radius = ego_half_diag + ego_collision_margin_;
+
+  try {
+    // Get neighbors from Context Subscription
+    // This map contains ONLY vehicles within the radius defined in subscribeContext
+    auto neighbors = libsumo::Vehicle::getContextSubscriptionResults(ego_vehicle_id_);
+
+    for (const auto &entry : neighbors) {
+      const std::string &id = entry.first;
+
+      if (id == ego_vehicle_id_) continue;
+
+      auto pos = libsumo::Vehicle::getPosition(id);
+      double other_len = libsumo::Vehicle::getLength(id);
+      double other_wid = libsumo::Vehicle::getWidth(id);
+
+      // --- Collision Logic ---
+      // Quick Manhattan distance check
+      double max_interaction_dist = ego_collision_radius + std::max(other_len, other_wid); 
+      if (std::abs(x - pos.x) > max_interaction_dist || std::abs(y - pos.y) > max_interaction_dist) {
+        continue;
+      }
+      // Circle check
+      double other_radius = std::sqrt(std::pow(other_len * 0.5, 2) + std::pow(other_wid * 0.5, 2));
+      double dist_sq = std::pow(x - pos.x, 2) + std::pow(y - pos.y, 2);
+      double min_dist = ego_collision_radius + other_radius;
+
+      if (dist_sq <= (min_dist * min_dist)) {
+        return true;
+      }
+    }
+  } catch (const libsumo::TraCIException & ex) {
+    RCLCPP_DEBUG(this->get_logger(), "Collision check exception: %s", ex.what());
+  }
+
+  return false;
 }
 
 }  // namespace sumo_its_interface
