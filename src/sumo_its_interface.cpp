@@ -9,6 +9,7 @@ namespace sumo_its_interface {
 SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   // Simulation parameters
   this->declareAndLoadParameter("headless_mode", headless_mode_, "run SUMO in headless mode (without GUI)", false);
+  this->declareAndLoadParameter("start_on_launch", sumo_start_on_launch_, "start SUMO immediately when GUI is used (adds --start)", false);
   this->declareAndLoadParameter("realtime_factor", rt_factor_, "factor to speed up or slow down simulation time", false);
   this->declareAndLoadParameter("sim_step", sim_step_, "step size for SUMO simulation", false);
   this->declareAndLoadParameter("sumo_config_file", sumo_config_file_, "path to SUMO configuration file", false);
@@ -170,6 +171,10 @@ void SumoItsInterface::setup() {
   const std::string sumo_command = headless_mode_ ? "sumo" : "sumo-gui";
 
   std::vector<std::string> cmd = {sumo_command, "-c", sumo_config_file_, "--no-step-log", "--step-length", std::to_string(sim_step_)};
+
+  if (!headless_mode_ && sumo_start_on_launch_) {
+    cmd.emplace_back("--start");
+  }
 
   if (enable_traci_server_) {
     cmd.emplace_back("--remote-port");

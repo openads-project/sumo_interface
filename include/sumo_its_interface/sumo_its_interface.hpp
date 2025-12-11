@@ -164,6 +164,7 @@ class SumoItsInterface : public rclcpp::Node {
 
   // Parameters
   bool headless_mode_ = false;
+  bool sumo_start_on_launch_ = true;
   double sim_step_ = 0.1;
   double rt_factor_ = 1.0;
   double obj_freq_ = 1.0;

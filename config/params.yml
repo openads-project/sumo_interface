@@ -2,6 +2,7 @@
   ros__parameters:
     # Simulation settings
     headless_mode: false
+    start_on_launch: true
     realtime_factor: 1.0
     sim_step: 0.01
     enable_traci_server: false
