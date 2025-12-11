@@ -2,13 +2,12 @@
   ros__parameters:
     # Simulation settings
     headless_mode: false
+    start_on_launch: true
     realtime_factor: 1.0
     sim_step: 0.01
     enable_traci_server: false
     traci_server_port: 8813
     traci_server_num_clients: 0
-    object_list_topic: "~/object_list"
-    global_object_list_topic: "~/global_object_list"
 
     # Simulation scenario configuration
     sumo_config_file: /docker-ros/additional-files/Campus/campus.sumocfg
@@ -24,8 +23,6 @@
     ego_spawn_position: 0.0
     ego_spawn_speed: 0.0
     ego_wheelbase: 2.7
-    ego_control_topic: "~/ego_control"
-    ego_data_topic: "~/ego_data"
     ego_vehicle_length: -1.0    # if negative takes sumo default length of 5.0
     ego_vehicle_width: -1.0     # if negative takes sumo default width of 1.8
     ego_vehicle_height: -1.0    # if negative takes sumo default height of 1.5
