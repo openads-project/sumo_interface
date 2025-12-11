@@ -1,7 +1,5 @@
 services:
 
-  
-
   sumo-its-interface:
     environment:
       - DISPLAY=${DISPLAY_X11_DOCKER:-${DISPLAY:-""}}
@@ -12,6 +10,6 @@ services:
       - ./:/docker-ros/ws/install/src/target/sumo_its_interface/
       - ./config/params.yml:/docker-ros/ws/install/sumo_its_interface/share/sumo_its_interface/config/params.yml
     image: gitlab.ika.rwth-aachen.de:5050/fb-fi/simulation/sumo/sumo_its_interface:latest-dev_feature-cosimulation_ci
-    command: sleep infinity #ros2 launch sumo_its_interface sumo_its_interface_launch.py
+    command: sleep infinity #ros2 launch sumo_its_interface sumo_its_interface.launch.py
     ports:
       - 8813:8813
