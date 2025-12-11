@@ -10,9 +10,11 @@ from launch_ros.actions import Node, SetParameter
 
 
 def generate_launch_description():
-
     remappable_topics = [
-        DeclareLaunchArgument("object_list_topic", default_value="~/object_list"),
+        DeclareLaunchArgument("object_list_topic", default_value="~/object_list", description="topic name for published object list"),
+        DeclareLaunchArgument("global_object_list_topic", default_value="~/global_object_list", description="topic name for published global object list"),
+        DeclareLaunchArgument("ego_data_topic", default_value="~/ego_data", description="topic name for published ego data"),
+        DeclareLaunchArgument("ego_control_topic", default_value="~/ego_control", description="topic name for ego control commands"),
     ]
 
     args = [
