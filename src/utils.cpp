@@ -30,9 +30,17 @@ struct UtmCoordinates {
   bool northp = true;
 };
 
-UtmCoordinates toUTM(double sumo_x, double sumo_y) {
-  const auto geo_pos = libsumo::Simulation::convertGeo(sumo_x, sumo_y);
+UtmCoordinates toUTM(double sumo_x, double sumo_y, const MapOrigin &origin) {
   UtmCoordinates utm;
+  if (origin.synthetic) {
+    utm.x = origin.utm_x + sumo_x;
+    utm.y = origin.utm_y + sumo_y;
+    utm.zone = origin.utm_zone;
+    utm.northp = origin.utm_northp;
+    return utm;
+  }
+
+  const auto geo_pos = libsumo::Simulation::convertGeo(sumo_x, sumo_y);
   double conv_angle = 0.0;
   double k = 1.0;
   GeographicLib::UTMUPS::Forward(
@@ -157,6 +165,7 @@ TransformResult transformToFrame(double sumo_x,
                                  double angle_rad,
                                  const EgoFrameConfig &ego_config,
                                  const TargetFrameConfig &target_config,
+                                 const MapOrigin &map_origin,
                                  std::string &frame_id,
                                  UtmTrackingState &utm_state,
                                  const rclcpp::Logger &logger,
@@ -179,7 +188,7 @@ TransformResult transformToFrame(double sumo_x,
     return result;
   }
 
-  const auto utm = toUTM(sumo_x, sumo_y);
+  const auto utm = toUTM(sumo_x, sumo_y, map_origin);
 
   if (target_config.enabled) {
     if (utm.zone != target_config.utm_zone || utm.northp != target_config.utm_northp) {
@@ -337,15 +346,19 @@ bool loadSumoMapOrigin(const std::string &sumo_config_file,
   const auto *location_root = net_root ? net_root->FirstChildElement("location") : nullptr;
   const char *proj_parameter = location_root ? location_root->Attribute("projParameter") : nullptr;
 
-  // Synthetic maps exported with projParameter="!" do not have a real-world projection, so align them to lat=0, lon=0.
-  if (proj_parameter && std::string(proj_parameter).find('!') != std::string::npos) {
-    double gamma = 0.0;
-    double k = 1.0;
-    GeographicLib::UTMUPS::Forward(0.0, 0.0, origin.utm_zone, origin.utm_northp, origin.utm_x, origin.utm_y, gamma, k);
+  // Synthetic maps (no projParameter or projParameter contains '!') are not geo-referenced; avoid convertGeo.
+  const bool synthetic_projection = (!proj_parameter) || (std::string(proj_parameter).find('!') != std::string::npos);
+  if (synthetic_projection) {
+    // Keep sumo_map colocated with SUMO coordinates; avoid geo conversions.
+    origin.utm_zone = 31;
+    origin.utm_northp = true;
+    origin.utm_x = 0.0;
+    origin.utm_y = 0.0;
+    origin.synthetic = true;
     origin.valid = true;
-    RCLCPP_INFO(logger,
-                "Detected synthetic SUMO map (projParameter contains '!'); using lat=0.0, lon=0.0 -> UTM %d%s",
-                origin.utm_zone, origin.utm_northp ? "N" : "S");
+    RCLCPP_WARN(logger,
+                "Synthetic SUMO map detected (projParameter %s); using origin at SUMO (0,0) with UTM32N labeling; geo conversions skipped",
+                proj_parameter ? proj_parameter : "<missing>");
     return true;
   }
 

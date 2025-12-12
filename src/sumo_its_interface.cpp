@@ -139,7 +139,6 @@ void SumoItsInterface::declareAndLoadParameter(const std::string& name,
   }
 }
 
-
 rcl_interfaces::msg::SetParametersResult SumoItsInterface::parametersCallback(const std::vector<rclcpp::Parameter>& parameters) {
 
   for (const auto& param : parameters) {
@@ -541,8 +540,8 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
       continue;
     }
 
-    const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_config, target_frame_config_, frame_id,
-                                                  utm_state, this->get_logger(), id);
+    const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_config, target_frame_config_, sumo_map_origin_, frame_id,
+                            utm_state, this->get_logger(), id);
 
     if (!transform.success) {
       RCLCPP_WARN(this->get_logger(), "Failed to transform object '%s' to target frame", id.c_str());
@@ -612,8 +611,8 @@ void SumoItsInterface::publishGlobalObjectList(builtin_interfaces::msg::Time ros
     const auto pos = libsumo::Vehicle::getPosition(id);
     const double angle_rad = utils::sumoAngleToYaw(libsumo::Vehicle::getAngle(id));
 
-    const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_frame, target_frame_config_, frame_id,
-                                                   utm_state, this->get_logger(), id);
+    const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_frame, target_frame_config_, sumo_map_origin_, frame_id,
+                             utm_state, this->get_logger(), id);
 
     if (!transform.success) {
       RCLCPP_WARN(this->get_logger(), "Failed to transform object '%s' to target frame for global list", id.c_str());
