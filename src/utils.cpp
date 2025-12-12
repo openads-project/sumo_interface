@@ -335,6 +335,20 @@ bool loadSumoMapOrigin(const std::string &sumo_config_file,
 
   const auto *net_root = net_doc.FirstChildElement("net");
   const auto *location_root = net_root ? net_root->FirstChildElement("location") : nullptr;
+  const char *proj_parameter = location_root ? location_root->Attribute("projParameter") : nullptr;
+
+  // Synthetic maps exported with projParameter="!" do not have a real-world projection, so align them to lat=0, lon=0.
+  if (proj_parameter && std::string(proj_parameter).find('!') != std::string::npos) {
+    double gamma = 0.0;
+    double k = 1.0;
+    GeographicLib::UTMUPS::Forward(0.0, 0.0, origin.utm_zone, origin.utm_northp, origin.utm_x, origin.utm_y, gamma, k);
+    origin.valid = true;
+    RCLCPP_INFO(logger,
+                "Detected synthetic SUMO map (projParameter contains '!'); using lat=0.0, lon=0.0 -> UTM %d%s",
+                origin.utm_zone, origin.utm_northp ? "N" : "S");
+    return true;
+  }
+
   const char *conv_boundary = location_root ? location_root->Attribute("convBoundary") : nullptr;
   if (!conv_boundary) {
     RCLCPP_WARN(logger, "Missing convBoundary in net file '%s'", net_path.c_str());
