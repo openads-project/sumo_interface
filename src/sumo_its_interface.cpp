@@ -408,8 +408,19 @@ void SumoItsInterface::handleEgoControl(const ackermann_msgs::msg::AckermannDriv
 
   std::lock_guard<std::mutex> lock(ego_command_mutex_);
   ego_target_speed_ = msg->drive.speed;
-  ego_target_accel_ = msg->drive.acceleration;
+  // Treat near-zero acceleration as "not provided" so speed setpoints work as expected
+  if (std::isfinite(msg->drive.acceleration) && std::abs(msg->drive.acceleration) > 1e-3) {
+    ego_target_accel_ = msg->drive.acceleration;
+  } else {
+    ego_target_accel_ = std::nullopt;
+  }
   ego_target_steering_ = msg->drive.steering_angle;
+
+  RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 200,
+                       "Ego control received: speed=%.2f m/s accel=%.2f m/s^2 steer=%.3f rad",
+                       ego_target_speed_,
+                       ego_target_accel_.has_value() ? ego_target_accel_.value() : 0.0,
+                       ego_target_steering_);
 }
 
 
@@ -451,16 +462,15 @@ if (!context_subscribed_) {
     target_accel = ego_target_accel_;
     target_steering = ego_target_steering_;
   }
-  target_speed = std::max(0.0, target_speed);
-
+  // Allow negative speeds for reverse motion
   // Update speed
   const double dt = sim_step_;
   const double prev_speed = ego_current_speed_;
   if (!target_accel.has_value()) {
-    ego_current_speed_ = std::max(0.0, target_speed);
+    ego_current_speed_ = target_speed;
   } else {
     double ta = target_accel.value();
-    ego_current_speed_ = std::max(0.0, ego_current_speed_ + ta * dt);
+    ego_current_speed_ = ego_current_speed_ + ta * dt;
     if ((ta >= 0.0 && ego_current_speed_ > target_speed) ||
         (ta < 0.0 && ego_current_speed_ < target_speed)) {
       ego_current_speed_ = target_speed;
@@ -473,7 +483,7 @@ if (!context_subscribed_) {
   double yaw_rate = 0.0;
   const double prev_steering_angle = ego_current_steering_angle_;
   ego_current_steering_angle_ = target_steering;
-  if (std::abs(ego_current_steering_angle_) > 1e-6 && ego_current_speed_ > 1e-6) {
+  if (std::abs(ego_current_steering_angle_) > 1e-6 && std::abs(ego_current_speed_) > 1e-6) {
     yaw_rate = ego_current_speed_ * std::tan(ego_current_steering_angle_) / wheelbase;
   }
   ego_current_yaw_rate_ = yaw_rate;
@@ -499,12 +509,13 @@ if (!context_subscribed_) {
   ego_pose_yaw_ = proposed_yaw;
   ego_pose_x_ = proposed_x;
   ego_pose_y_ = proposed_y;
-  ego_is_standstill_ = ego_current_speed_ <= EGO_STANDSTILL_THRESHOLD;
+  ego_is_standstill_ = std::abs(ego_current_speed_) <= EGO_STANDSTILL_THRESHOLD;
 
   // Update SUMO vehicle position
   try {
     libsumo::Vehicle::moveToXY(ego_vehicle_id_, "", 0, ego_pose_x_, ego_pose_y_, utils::yawToSumoAngle(ego_pose_yaw_), 2);
-    libsumo::Vehicle::setSpeed(ego_vehicle_id_, ego_current_speed_);
+    // SUMO expects non-negative speeds; provide magnitude while internal state keeps the sign for kinematics
+    libsumo::Vehicle::setSpeed(ego_vehicle_id_, std::abs(ego_current_speed_));
   } catch (const libsumo::TraCIException & ex) {
     RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS, "Failed to move ego vehicle: %s", ex.what());
   }

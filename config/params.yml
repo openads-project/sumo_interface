@@ -17,6 +17,7 @@
 
     # ego_vehicle settings
     enable_ego_vehicle: true
+    manual_control_enabled: false
     ego_vehicle_id: "ego"
     ego_vehicle_type: "DEFAULT_VEHTYPE"
     ego_spawn_lane_id: "-58117246#0_0" # e.g. ":A1_1_0" or "edge_id"

@@ -19,6 +19,8 @@ find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tinyxml2 REQUIRED)
+find_package(SDL2 REQUIRED)
+find_package(SDL2_ttf REQUIRED)
 
 set(TARGET_NAME sumo_its_interface)
 
@@ -27,11 +29,21 @@ add_executable(${TARGET_NAME}
   src/utils.cpp
 )
 
+add_executable(sumo_manual_control
+  src/sumo_manual_control.cpp
+)
+
 target_include_directories(${TARGET_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
 target_compile_features(${TARGET_NAME} PUBLIC c_std_99 cxx_std_17)
+target_compile_features(sumo_manual_control PUBLIC c_std_99 cxx_std_17)
+
+target_include_directories(sumo_manual_control PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+)
 
 ament_target_dependencies(${TARGET_NAME}
   ackermann_msgs
@@ -43,6 +55,11 @@ ament_target_dependencies(${TARGET_NAME}
   tf2
 )
 
+ament_target_dependencies(sumo_manual_control
+  ackermann_msgs
+  rclcpp
+)
+
 find_library(SUMOCPP_LIB sumocpp)
 target_link_libraries(${TARGET_NAME}
   ${SUMOCPP_LIB}
@@ -50,8 +67,21 @@ target_link_libraries(${TARGET_NAME}
   tinyxml2::tinyxml2
 )
 
+target_link_libraries(sumo_manual_control
+  SDL2::SDL2
+  SDL2_ttf::SDL2_ttf
+)
+
+install(TARGETS sumo_manual_control
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 install(TARGETS ${TARGET_NAME}
   DESTINATION lib/${PROJECT_NAME}
+)
+
+install(DIRECTORY include/
+  DESTINATION include
 )
 
 install(DIRECTORY launch

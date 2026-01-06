@@ -1,0 +1,11 @@
+sumo_manual_control:
+  ros__parameters:
+    ego_control_topic: /sumo_its_interface/ego_control
+    max_speed: 20.0
+    max_steering: 0.6
+    accel_rate: 3.0           # m/s^2
+    brake_rate: 6.0           # m/s^2 toward 0
+    speed_decay: 2.5          # m/s^2 toward 0 when coasting
+    steering_rate: 1.5        # rad/s
+    steering_decay: 2.5       # rad/s toward 0
+    publish_rate_hz: 60.0
