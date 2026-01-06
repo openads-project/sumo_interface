@@ -23,7 +23,6 @@
   <depend>nav_msgs</depend>
   <depend>rclcpp</depend>
   <depend>tf2</depend>
-  <depend>libsdl2-dev</depend>
 
   <export>
     <build_type>ament_cmake</build_type>
