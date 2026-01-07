@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 
 import os
+import yaml
 
 from ament_index_python import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node, SetParameter
 
@@ -23,11 +25,25 @@ def generate_launch_description():
         DeclareLaunchArgument("params", default_value=os.path.join(get_package_share_directory("sumo_its_interface"), "config", "params.yml"), description="path to parameter file"),
         DeclareLaunchArgument("log_level", default_value="info", description="ROS logging level (debug, info, warn, error, fatal)"),
         DeclareLaunchArgument("use_sim_time", default_value="true", description="use simulation clock"),
+        DeclareLaunchArgument("manual_control_params", default_value=os.path.join(get_package_share_directory("sumo_its_interface"), "config", "params_manual_control.yml"), description="path to manual control parameter file"),
         *remappable_topics,
     ]
 
-    nodes = [
-        Node(
+    def launch_setup(context):
+        params_path = LaunchConfiguration("params").perform(context)
+        manual_control_enabled = False
+        try:
+            with open(params_path, "r", encoding="utf-8") as f:
+                data = yaml.safe_load(f) or {}
+            for node_cfg in data.values():
+                if isinstance(node_cfg, dict) and "ros__parameters" in node_cfg:
+                    manual_control_enabled = bool(node_cfg["ros__parameters"].get("manual_control_enabled", manual_control_enabled))
+                    break
+        except Exception as e:
+            print(f"[launch] Could not read manual_control_enabled from {params_path}: {e}. Falling back to true.")
+            manual_control_enabled = True
+
+        base_node = Node(
             package="sumo_its_interface",
             executable="sumo_its_interface",
             namespace=LaunchConfiguration("namespace"),
@@ -38,10 +54,25 @@ def generate_launch_description():
             output="screen",
             emulate_tty=True,
         )
-    ]
+
+        manual_node = Node(
+            package="sumo_its_interface",
+            executable="sumo_manual_control",
+            namespace=LaunchConfiguration("namespace"),
+            name="sumo_manual_control",
+            parameters=[LaunchConfiguration("manual_control_params")],
+            condition=IfCondition(str(manual_control_enabled).lower()),
+            output="screen",
+            emulate_tty=True,
+        )
+
+        return [
+            SetParameter("use_sim_time", LaunchConfiguration("use_sim_time")),
+            base_node,
+            manual_node,
+        ]
 
     return LaunchDescription([
         *args,
-        SetParameter("use_sim_time", LaunchConfiguration("use_sim_time")),
-        *nodes,
+        OpaqueFunction(function=launch_setup),
     ])

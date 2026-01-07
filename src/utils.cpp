@@ -30,9 +30,17 @@ struct UtmCoordinates {
   bool northp = true;
 };
 
-UtmCoordinates toUTM(double sumo_x, double sumo_y) {
-  const auto geo_pos = libsumo::Simulation::convertGeo(sumo_x, sumo_y);
+UtmCoordinates toUTM(double sumo_x, double sumo_y, const MapOrigin &origin) {
   UtmCoordinates utm;
+  if (origin.synthetic) {
+    utm.x = origin.utm_x + sumo_x;
+    utm.y = origin.utm_y + sumo_y;
+    utm.zone = origin.utm_zone;
+    utm.northp = origin.utm_northp;
+    return utm;
+  }
+
+  const auto geo_pos = libsumo::Simulation::convertGeo(sumo_x, sumo_y);
   double conv_angle = 0.0;
   double k = 1.0;
   GeographicLib::UTMUPS::Forward(
@@ -157,6 +165,7 @@ TransformResult transformToFrame(double sumo_x,
                                  double angle_rad,
                                  const EgoFrameConfig &ego_config,
                                  const TargetFrameConfig &target_config,
+                                 const MapOrigin &map_origin,
                                  std::string &frame_id,
                                  UtmTrackingState &utm_state,
                                  const rclcpp::Logger &logger,
@@ -179,7 +188,7 @@ TransformResult transformToFrame(double sumo_x,
     return result;
   }
 
-  const auto utm = toUTM(sumo_x, sumo_y);
+  const auto utm = toUTM(sumo_x, sumo_y, map_origin);
 
   if (target_config.enabled) {
     if (utm.zone != target_config.utm_zone || utm.northp != target_config.utm_northp) {
@@ -335,6 +344,40 @@ bool loadSumoMapOrigin(const std::string &sumo_config_file,
 
   const auto *net_root = net_doc.FirstChildElement("net");
   const auto *location_root = net_root ? net_root->FirstChildElement("location") : nullptr;
+  const char *proj_parameter = location_root ? location_root->Attribute("projParameter") : nullptr;
+  const char *net_offset_attr = location_root ? location_root->Attribute("netOffset") : nullptr;
+
+  if (net_offset_attr) {
+    if (std::sscanf(net_offset_attr, "%lf,%lf", &origin.net_offset_x, &origin.net_offset_y) == 2) {
+      origin.has_net_offset = true;
+    } else {
+      RCLCPP_WARN(logger, "Failed to parse netOffset '%s' in '%s'", net_offset_attr, net_path.c_str());
+      origin.net_offset_x = 0.0;
+      origin.net_offset_y = 0.0;
+      origin.has_net_offset = false;
+    }
+  }
+
+  // Synthetic maps (no projParameter or projParameter contains '!') are not geo-referenced; avoid convertGeo.
+  const bool synthetic_projection = (!proj_parameter) || (std::string(proj_parameter).find('!') != std::string::npos);
+  if (synthetic_projection) {
+    double gamma = 0.0;
+    double k = 1.0;
+    GeographicLib::UTMUPS::Forward(0.0, 0.0, origin.utm_zone, origin.utm_northp, origin.utm_x, origin.utm_y, gamma, k);
+    // Apply netOffset so that SUMO coordinates are re-centered around the declared offset.
+    if (origin.has_net_offset) {
+      origin.utm_x -= origin.net_offset_x;
+      origin.utm_y -= origin.net_offset_y;
+    }
+    origin.valid = true;
+    origin.synthetic = true;
+    RCLCPP_INFO(logger,
+                "Detected synthetic SUMO map (projParameter contains '!'); using lat=0.0, lon=0.0 -> UTM %d%s with netOffset %.2f, %.2f",
+                origin.utm_zone, origin.utm_northp ? "N" : "S",
+                origin.net_offset_x, origin.net_offset_y);
+    return true;
+  }
+
   const char *conv_boundary = location_root ? location_root->Attribute("convBoundary") : nullptr;
   if (!conv_boundary) {
     RCLCPP_WARN(logger, "Missing convBoundary in net file '%s'", net_path.c_str());

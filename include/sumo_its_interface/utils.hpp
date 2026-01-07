@@ -70,8 +70,12 @@ struct UtmTrackingState {
 struct MapOrigin {
   double utm_x = 0.0;
   double utm_y = 0.0;
+  double net_offset_x = 0.0;
+  double net_offset_y = 0.0;
+  bool has_net_offset = false;
   int utm_zone = 0;
   bool utm_northp = true;
+  bool synthetic = false;  // true when the SUMO net has no real-world projection
   bool valid = false;
 };
 
@@ -106,6 +110,7 @@ TransformResult transformToFrame(double sumo_x,
                                  double angle_rad,
                                  const EgoFrameConfig &ego_config,
                                  const TargetFrameConfig &target_config,
+                                 const MapOrigin &map_origin,
                                  std::string &frame_id,
                                  UtmTrackingState &utm_state,
                                  const rclcpp::Logger &logger,

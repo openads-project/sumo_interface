@@ -205,6 +205,7 @@ class SumoItsInterface : public rclcpp::Node {
   double ego_base_link_offset_y_;
   std::vector<int64_t> ego_vehicle_color_{255, 0, 0, 255};
 
+  // Ego control state
   std::mutex ego_command_mutex_;
   double ego_target_speed_ = 0.0;
   std::optional<double> ego_target_accel_{std::nullopt};
@@ -219,6 +220,12 @@ class SumoItsInterface : public rclcpp::Node {
   double ego_pose_yaw_ = 0.0;
   bool ego_pose_initialized_ = false;
   bool ego_is_standstill_ = true;
+
+  // Collision checking
+  bool context_subscribed_ = false;
+  const double COLLISION_CHECK_RADIUS = 50.0;
+  double ego_collision_margin_ = 0.5; // safety padding (m) used for collision checks
+  bool wouldCollide(double x, double y, double yaw) const;
 
   utils::MapOrigin sumo_map_origin_;
 
