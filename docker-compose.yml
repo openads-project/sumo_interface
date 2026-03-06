@@ -9,7 +9,7 @@ services:
       - ${XAUTHORITY_DOCKER:-/dev/null:/dev/null}${XAUTHORITY_DOCKER:+:/.Xauthority:ro}
       - ./:/docker-ros/ws/install/src/target/sumo_its_interface/
       - ./config/params.yml:/docker-ros/ws/install/sumo_its_interface/share/sumo_its_interface/config/params.yml
-    image: gitlab.ika.rwth-aachen.de:5050/fb-fi/simulation/sumo/sumo_its_interface:latest-dev_feature-cosimulation_ci
+    image: gitlab.ika.rwth-aachen.de:5050/fb-fi/simulation/sumo/sumo_its_interface:latest-dev
     command: sleep infinity #ros2 launch sumo_its_interface sumo_its_interface.launch.py
     ports:
       - 8813:8813
