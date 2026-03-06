@@ -3,22 +3,32 @@ apt-get update
 apt-get install -y sumo
 apt-get install -y libsdl2-dev libsdl2-ttf-dev
 
-mkdir -p /data/net
+mkdir -p /sumo-config/net
+mkdir -p /sumo-config/rou
+mkdir -p /sumo-config/data
+
+# Copy example files into /sumo-config
+cp /example/example.net.xml /sumo-config/net/example.net.xml
+cp /example/example.rou.xml /sumo-config/rou/example.rou.xml
+cp /example/example.sumocfg /sumo-config/example.sumocfg
+
+# Copy additional files into /sumo-config
+cp /carlavtypes.rou.xml /sumo-config/carlavtypes.rou.xml
+cp /viewsettings.xml /sumo-config/viewsettings.xml
+cp /data/vtypes.json /sumo-config/data/vtypes.json
 
 # Fetch net files from locations repository
-wget -O /data/net/package.tar.gz https://gitlab.ika.rwth-aachen.de/api/v4/projects/2173/packages/generic/sumo-maps/addition-sumo-maps/sumo-maps.tar.gz?access_token=$GIT_HTTPS_PASSWORD
+wget -O /sumo-config/net/package.tar.gz https://gitlab.ika.rwth-aachen.de/api/v4/projects/2173/packages/generic/sumo-maps/addition-sumo-maps/sumo-maps.tar.gz?access_token=$GIT_HTTPS_PASSWORD
 
-tar -xzf /data/net/package.tar.gz -C /data/net/
-rm -rf /data/net/package.tar.gz
+tar -xzf /sumo-config/net/package.tar.gz -C /sumo-config/net/
+rm -rf /sumo-config/net/package.tar.gz
 
-# Generate route files and a sumocfg file for each net, rou pair
-mkdir -p /data/rou
-
-for net_file in /data/net/*.net.xml; do
+# Generate route files and a sumocfg file for each .net, .rou pair
+for net_file in /sumo-config/net/*.net.xml; do
     base=$(basename "$net_file" .net.xml)
-    python /usr/share/sumo/tools/randomTrips.py -n "$net_file" -r "/data/rou/${base}.rou.xml"
+    python /usr/share/sumo/tools/randomTrips.py -n "$net_file" -r "/sumo-config/rou/${base}.rou.xml"
 
-    cat > "/data/${base}.sumocfg" <<EOF
+    cat > "/sumo-config/${base}.sumocfg" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/sumoConfiguration.xsd">
 
