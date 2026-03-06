@@ -8,14 +8,14 @@ mkdir -p /sumo-config/rou
 mkdir -p /sumo-config/data
 
 # Copy example files into /sumo-config
-cp /example/example.net.xml /sumo-config/net/example.net.xml
-cp /example/example.rou.xml /sumo-config/rou/example.rou.xml
-cp /example/example.sumocfg /sumo-config/example.sumocfg
+cp /docker-ros/additional-files/example/example.net.xml /sumo-config/net/example.net.xml
+cp /docker-ros/additional-files/example/example.rou.xml /sumo-config/rou/example.rou.xml
+cp /docker-ros/additional-files/example/example.sumocfg /sumo-config/example.sumocfg
 
 # Copy additional files into /sumo-config
-cp /carlavtypes.rou.xml /sumo-config/carlavtypes.rou.xml
-cp /viewsettings.xml /sumo-config/viewsettings.xml
-cp /data/vtypes.json /sumo-config/data/vtypes.json
+cp /docker-ros/additional-files/carlavtypes.rou.xml /sumo-config/carlavtypes.rou.xml
+cp /docker-ros/additional-files/viewsettings.xml /sumo-config/viewsettings.xml
+cp /docker-ros/additional-files/data/vtypes.json /sumo-config/data/vtypes.json
 
 # Fetch net files from locations repository
 wget -O /sumo-config/net/package.tar.gz https://gitlab.ika.rwth-aachen.de/api/v4/projects/2173/packages/generic/sumo-maps/addition-sumo-maps/sumo-maps.tar.gz?access_token=$GIT_HTTPS_PASSWORD
