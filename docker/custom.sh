@@ -18,7 +18,7 @@ cp /docker-ros/additional-files/viewsettings.xml /sumo-config/viewsettings.xml
 cp /docker-ros/additional-files/data/vtypes.json /sumo-config/data/vtypes.json
 
 # Fetch net files from locations repository
-wget -O /sumo-config/net/package.tar.gz https://gitlab.ika.rwth-aachen.de/api/v4/projects/2173/packages/generic/sumo-maps/addition-sumo-maps/sumo-maps.tar.gz?access_token=$GIT_HTTPS_PASSWORD
+wget -O /sumo-config/net/package.tar.gz https://gitlab.ika.rwth-aachen.de/api/v4/projects/2173/packages/generic/sumo-maps/main/sumo-maps.tar.gz?access_token=$GIT_HTTPS_PASSWORD
 
 tar -xzf /sumo-config/net/package.tar.gz -C /sumo-config/net/
 rm -rf /sumo-config/net/package.tar.gz
