@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -19,6 +20,7 @@
 
 #include <rclcpp/rclcpp.hpp>
 
+#include <std_msgs/msg/string.hpp>
 #include <rosgraph_msgs/msg/clock.hpp>
 #include <perception_msgs/msg/ego_data.hpp>
 #include <perception_msgs_utils/object_access.hpp>
@@ -52,10 +54,6 @@ class SumoItsInterface : public rclcpp::Node {
    ~SumoItsInterface();
 
  private:
-  
-  std::shared_ptr<tf2_ros::StaticTransformBroadcaster> tf_static_broadcaster_;
-  std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
-  void publishMapTransform();
 
   /**
    * @brief Declares and loads a ROS parameter
@@ -129,6 +127,15 @@ class SumoItsInterface : public rclcpp::Node {
   void publishObjectList(builtin_interfaces::msg::Time rostime);
   void publishGlobalObjectList(builtin_interfaces::msg::Time rostime);
 
+  std::shared_ptr<tf2_ros::StaticTransformBroadcaster> tf_static_broadcaster_;
+  std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
+  void publishMapTransform();
+
+  /**
+   * @brief Publishes the SUMO map name derived from the config file path
+   */
+  void publishMapInfo();
+
   /**
    * @brief Auto-reconfigurable parameters for dynamic reconfiguration
    */
@@ -146,6 +153,7 @@ class SumoItsInterface : public rclcpp::Node {
   rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr obj_publisher_;
   rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr global_obj_publisher_;
   rclcpp::Publisher<perception_msgs::msg::EgoData>::SharedPtr ego_data_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr map_info_pub_;
 
   /**
    * @brief Timer
@@ -171,6 +179,7 @@ class SumoItsInterface : public rclcpp::Node {
   std::string sumo_config_file_ = "/sumo-config/example.sumocfg";
   std::string object_list_topic_ = "~/object_list";
   std::string global_object_list_topic_ = "~/global_object_list";
+  std::string map_info_topic_ = "~/map_info";
 
   // Target frame configuration
   std::string target_frame_id_ = "";

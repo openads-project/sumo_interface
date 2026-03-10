@@ -16,6 +16,7 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list", false);
   this->declareAndLoadParameter("object_list_topic", object_list_topic_, "topic name for published object list", false);
   this->declareAndLoadParameter("global_object_list_topic", global_object_list_topic_, "topic name for published global object list", false);
+  this->declareAndLoadParameter("map_info_topic", map_info_topic_, "topic name for published map info string", false);
 
   // TraCI server parameters
   this->declareAndLoadParameter("enable_traci_server", enable_traci_server_, "enable the embedded TraCI server for remote clients", false);
@@ -221,6 +222,9 @@ void SumoItsInterface::setup() {
   RCLCPP_INFO(this->get_logger(), "Publishing object-list to '%s'", obj_publisher_->get_topic_name());
   global_obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>(global_object_list_topic_, 10);
   RCLCPP_INFO(this->get_logger(), "Publishing global object-list to '%s'", global_obj_publisher_->get_topic_name());
+  map_info_pub_ = this->create_publisher<std_msgs::msg::String>(map_info_topic_, 1);
+  RCLCPP_INFO(this->get_logger(), "Publishing map info to '%s'", map_info_pub_->get_topic_name());
+  publishMapInfo();
 
   // Timer for repeatedly invoking a callback
   sim_timer_ = this->create_wall_timer(std::chrono::duration<double>(sim_step_ / rt_factor_), std::bind(&SumoItsInterface::simCallback, this));
@@ -252,6 +256,14 @@ void SumoItsInterface::setup() {
     RCLCPP_INFO(this->get_logger(), "Subscribed to ego control topic: '%s'", ego_control_topic_.c_str());
     initEgoVehicle();
   }
+}
+
+void SumoItsInterface::publishMapInfo() {
+  const std::string map_name = std::filesystem::path(sumo_config_file_).stem().string();
+  std_msgs::msg::String msg;
+  msg.data = map_name;
+  map_info_pub_->publish(msg);
+  RCLCPP_INFO(this->get_logger(), "Published map info: '%s'", map_name.c_str());
 }
 
 void SumoItsInterface::publishMapTransform() {
