@@ -22,7 +22,7 @@
     manual_control_enabled: false
     ego_vehicle_id: "ego"
     ego_vehicle_type: "DEFAULT_VEHTYPE"
-    ego_control_topic: "~/control"
+    ego_control_topic: "~/ego_control"
     ego_data_topic: "~/ego_data"
     ego_spawn_lane_id: "" # e.g. ":A1_1_0" or "edge_id"
     ego_spawn_position: 0.0
