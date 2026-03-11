@@ -17,6 +17,7 @@ def generate_launch_description():
         DeclareLaunchArgument("global_object_list_topic", default_value="~/global_object_list", description="topic name for published global object list"),
         DeclareLaunchArgument("ego_data_topic", default_value="~/ego_data", description="topic name for published ego data"),
         DeclareLaunchArgument("ego_control_topic", default_value="~/ego_control", description="topic name for ego control commands"),
+        DeclareLaunchArgument("map_info_topic", default_value="~/map_info", description="topic name for map information"),
     ]
 
     args = [

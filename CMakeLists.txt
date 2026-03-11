@@ -17,6 +17,7 @@ find_package(rclcpp REQUIRED)
 find_package(ackermann_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tinyxml2 REQUIRED)
 find_package(SDL2 REQUIRED)
@@ -52,6 +53,7 @@ ament_target_dependencies(${TARGET_NAME}
   rclcpp
   perception_msgs
   perception_msgs_utils
+  std_msgs
   tf2
 )
 
