@@ -45,7 +45,7 @@ for net_file in "${SUMO_CONFIG_DIR}/net/"*.net.xml; do
 
     <input>
         <net-file value="net/${base}.net.xml"/>
-        <route-files value="rou/${base}.rou.xml,../carlavtypes.rou.xml"/>
+        <route-files value="rou/${base}.rou.xml,carlavtypes.rou.xml"/>
     </input>
 
 </configuration>
