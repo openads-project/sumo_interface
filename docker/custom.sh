@@ -13,9 +13,9 @@ mkdir -p "${SUMO_CONFIG_DIR}/rou"
 mkdir -p "${SUMO_CONFIG_DIR}/data"
 
 # Copy static additional files into /sumo-config
-cp /docker/additional-files/carlavtypes.rou.xml "${SUMO_CONFIG_DIR}/carlavtypes.rou.xml"
-cp /docker/additional-files/viewsettings.xml "${SUMO_CONFIG_DIR}/viewsettings.xml"
-cp /docker/additional-files/data/vtypes.json "${SUMO_CONFIG_DIR}/data/vtypes.json"
+cp /docker-ros/additional-files/carlavtypes.rou.xml "${SUMO_CONFIG_DIR}/carlavtypes.rou.xml"
+cp /docker-ros/additional-files/viewsettings.xml "${SUMO_CONFIG_DIR}/viewsettings.xml"
+cp /docker-ros/additional-files/data/vtypes.json "${SUMO_CONFIG_DIR}/data/vtypes.json"
 
 # Fetch net files from locations repository
 if [ -z "$GIT_HTTPS_PASSWORD" ]; then
