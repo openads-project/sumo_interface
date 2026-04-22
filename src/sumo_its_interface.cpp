@@ -5,6 +5,53 @@ namespace utils = sumo_its_interface::utils;
 
 namespace sumo_its_interface {
 
+namespace {
+
+struct OrientedBox2D {
+  tf2::Vector3 center;
+  tf2::Vector3 forward_axis;
+  tf2::Vector3 lateral_axis;
+  double half_length = 0.0;
+  double half_width = 0.0;
+};
+
+OrientedBox2D makeOrientedBox2D(double x,
+                                double y,
+                                double yaw,
+                                double length,
+                                double width,
+                                double margin) {
+  return OrientedBox2D{
+    tf2::Vector3(x, y, 0.0),
+    tf2::Vector3(std::cos(yaw), std::sin(yaw), 0.0),
+    tf2::Vector3(-std::sin(yaw), std::cos(yaw), 0.0),
+    std::max(0.0, length * 0.5) + margin,
+    std::max(0.0, width * 0.5) + margin
+  };
+}
+
+double projectedHalfExtent(const OrientedBox2D &box, const tf2::Vector3 &axis) {
+  return box.half_length * std::abs(axis.dot(box.forward_axis)) +
+         box.half_width * std::abs(axis.dot(box.lateral_axis));
+}
+
+bool boxesOverlap(const OrientedBox2D &lhs, const OrientedBox2D &rhs) {
+  const tf2::Vector3 delta = rhs.center - lhs.center;
+
+  auto separatedOnAxis = [&](const tf2::Vector3 &axis) {
+    const double center_distance = std::abs(delta.dot(axis));
+    const double overlap_limit = projectedHalfExtent(lhs, axis) + projectedHalfExtent(rhs, axis);
+    return center_distance > overlap_limit;
+  };
+
+  return !(separatedOnAxis(lhs.forward_axis) ||
+           separatedOnAxis(lhs.lateral_axis) ||
+           separatedOnAxis(rhs.forward_axis) ||
+           separatedOnAxis(rhs.lateral_axis));
+}
+
+}  // namespace
+
 
 SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   // Simulation parameters
@@ -17,6 +64,8 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("object_list_topic", object_list_topic_, "topic name for published object list", false);
   this->declareAndLoadParameter("global_object_list_topic", global_object_list_topic_, "topic name for published global object list", false);
   this->declareAndLoadParameter("map_info_topic", map_info_topic_, "topic name for published map info string", false);
+  this->declareAndLoadParameter("sumo_time_to_teleport", sumo_time_to_teleport_,
+                                "SUMO time-to-teleport in seconds (-1 disables jam teleportation)", false);
 
   // TraCI server parameters
   this->declareAndLoadParameter("enable_traci_server", enable_traci_server_, "enable the embedded TraCI server for remote clients", false);
@@ -169,6 +218,8 @@ void SumoItsInterface::setup() {
   const std::string sumo_command = headless_mode_ ? "sumo" : "sumo-gui";
 
   std::vector<std::string> cmd = {sumo_command, "-c", sumo_config_file_, "--no-step-log", "--step-length", std::to_string(sim_step_)};
+  cmd.emplace_back("--time-to-teleport");
+  cmd.emplace_back(std::to_string(sumo_time_to_teleport_));
 
   if (!headless_mode_ && sumo_start_on_launch_) {
     cmd.emplace_back("--start");
@@ -725,12 +776,13 @@ void SumoItsInterface::publishEgoData(const builtin_interfaces::msg::Time & rost
   tf_broadcaster_->sendTransform(t);
 }
 
-bool SumoItsInterface::wouldCollide(double x, double y, double /*yaw*/) const {
-  // Calculate half-diagonal for a conservative circle check
-  double ego_half_diag = std::sqrt(std::pow(ego_vehicle_length_ * 0.5, 2) + std::pow(ego_vehicle_width_ * 0.5, 2));
-  double ego_collision_radius = ego_half_diag + ego_collision_margin_;
-
+bool SumoItsInterface::wouldCollide(double x, double y, double yaw) const {
   try {
+    // Use oriented bounding boxes so nearby traffic in adjacent/opposing lanes does not trigger false stops.
+    const double ego_length = libsumo::Vehicle::getLength(ego_vehicle_id_);
+    const double ego_width = libsumo::Vehicle::getWidth(ego_vehicle_id_);
+    const auto ego_box = makeOrientedBox2D(x, y, yaw, ego_length, ego_width, ego_collision_margin_);
+
     // Get neighbors from Context Subscription
     // This map contains ONLY vehicles within the radius defined in subscribeContext
     auto neighbors = libsumo::Vehicle::getContextSubscriptionResults(ego_vehicle_id_);
@@ -743,19 +795,20 @@ bool SumoItsInterface::wouldCollide(double x, double y, double /*yaw*/) const {
       auto pos = libsumo::Vehicle::getPosition(id);
       double other_len = libsumo::Vehicle::getLength(id);
       double other_wid = libsumo::Vehicle::getWidth(id);
+      double other_yaw = utils::sumoAngleToYaw(libsumo::Vehicle::getAngle(id));
+      const auto other_box = makeOrientedBox2D(pos.x, pos.y, other_yaw, other_len, other_wid, 0.0);
 
-      // --- Collision Logic ---
-      // Quick Manhattan distance check
-      double max_interaction_dist = ego_collision_radius + std::max(other_len, other_wid); 
-      if (std::abs(x - pos.x) > max_interaction_dist || std::abs(y - pos.y) > max_interaction_dist) {
+      // Quick outer-radius cull before the separating-axis test.
+      const double ego_outer_radius = std::hypot(ego_box.half_length, ego_box.half_width);
+      const double other_outer_radius = std::hypot(other_box.half_length, other_box.half_width);
+      const double dx = x - pos.x;
+      const double dy = y - pos.y;
+      const double max_interaction_dist = ego_outer_radius + other_outer_radius;
+      if ((dx * dx + dy * dy) > (max_interaction_dist * max_interaction_dist)) {
         continue;
       }
-      // Circle check
-      double other_radius = std::sqrt(std::pow(other_len * 0.5, 2) + std::pow(other_wid * 0.5, 2));
-      double dist_sq = std::pow(x - pos.x, 2) + std::pow(y - pos.y, 2);
-      double min_dist = ego_collision_radius + other_radius;
 
-      if (dist_sq <= (min_dist * min_dist)) {
+      if (boxesOverlap(ego_box, other_box)) {
         return true;
       }
     }

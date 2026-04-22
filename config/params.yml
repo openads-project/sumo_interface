@@ -10,6 +10,7 @@
     object_list_topic: "~/object_list"
     global_object_list_topic: "~/global_object_list"
     map_info_topic: "~/map_info"
+    sumo_time_to_teleport: -1.0  # -1 disables automatic jam teleportation
 
     # Simulation scenario configuration
     sumo_config_file: /sumo-config/example.sumocfg

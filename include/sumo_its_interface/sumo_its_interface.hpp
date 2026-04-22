@@ -180,6 +180,7 @@ class SumoItsInterface : public rclcpp::Node {
   std::string object_list_topic_ = "~/object_list";
   std::string global_object_list_topic_ = "~/global_object_list";
   std::string map_info_topic_ = "~/map_info";
+  double sumo_time_to_teleport_ = -1.0;  // -1 disables SUMO jam teleportation
 
   // Target frame configuration
   std::string target_frame_id_ = "";
