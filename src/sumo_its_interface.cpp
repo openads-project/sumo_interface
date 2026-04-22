@@ -27,16 +27,17 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("enable_ego_vehicle", enable_ego_vehicle_, "enable a controllable ego vehicle", false);
   this->declareAndLoadParameter("ego_vehicle_id", ego_vehicle_id_, "unique SUMO ID used for the ego vehicle", false);
   this->declareAndLoadParameter("ego_vehicle_type", ego_vehicle_type_, "SUMO vehicle type for the ego vehicle", false);
-  this->declareAndLoadParameter("ego_spawn_lane_id", ego_spawn_lane_id_, "lane identifier used to spawn the ego vehicle", false);
-  this->declareAndLoadParameter("ego_spawn_position", ego_spawn_position_, "longitudinal position (m) for ego spawn on lane", false);
   this->declareAndLoadParameter("ego_spawn_speed", ego_spawn_speed_, "initial ego vehicle speed in m/s", false);
-  this->declareAndLoadParameter("ego_wheelbase", ego_wheelbase_, "wheelbase (m) for ego kinematic model", false);
+  this->declareAndLoadParameter("ego_spawn_pose", ego_spawn_pose_,
+    "spawn ego vehicle pose: \"x,y,yaw\" or \"x,y,z,yaw\" (SUMO map coords, z ignored), "
+    "\"lat,lon,yaw,wgs84\" or \"lat,lon,alt,yaw,wgs84\" (WGS84 geographic coords, alt ignored)", false);
   this->declareAndLoadParameter("ego_vehicle_length", ego_vehicle_length_, "configured ego vehicle length in meters (-1.0 for sumo default)", false);
   this->declareAndLoadParameter("ego_vehicle_width", ego_vehicle_width_, "configured ego vehicle width in meters (-1.0 for sumo default)", false);
   this->declareAndLoadParameter("ego_vehicle_height", ego_vehicle_height_, "configured ego vehicle height in meters (-1.0 for sumo default)", false);
   this->declareAndLoadParameter("ego_radius", ego_radius_, "radius in meters for including objects relative to ego (-1 for unlimited)", false);
   this->declareAndLoadParameter("ego_control_topic", ego_control_topic_, "topic name for ego control commands", false);
   this->declareAndLoadParameter("ego_data_topic", ego_data_topic_, "topic name for published ego data", false);
+  this->declareAndLoadParameter("ego_wheelbase", ego_wheelbase_, "wheelbase (m) for ego kinematic model", false);
   this->declareAndLoadParameter("ego_base_link_offset_x", ego_base_link_offset_x_, "x offset of base_link relative to ego vehicle center", false);
   this->declareAndLoadParameter("ego_base_link_offset_y", ego_base_link_offset_y_, "y offset of base_link relative to ego vehicle center", false);
 
@@ -303,38 +304,68 @@ void SumoItsInterface::simCallback() {
 void SumoItsInterface::initEgoVehicle() {
   if (!enable_ego_vehicle_ || ego_spawned_) return;
 
-  if (ego_spawn_lane_id_.empty()) {
-    RCLCPP_ERROR(this->get_logger(), "Cannot spawn ego vehicle '%s': ego_spawn_lane_id is empty", ego_vehicle_id_.c_str());
+  if (ego_spawn_pose_.empty()) {
+    RCLCPP_ERROR(this->get_logger(),
+                 "Cannot spawn ego vehicle '%s': ego_spawn_pose is not set",
+                 ego_vehicle_id_.c_str());
     return;
   }
 
-  // Resolve spawn lane to non-internal lane
-  auto resolved_lane = utils::resolveToNonInternalLane(ego_spawn_lane_id_);
-  if (!resolved_lane.has_value()) {
-    RCLCPP_ERROR(this->get_logger(), "Unable to resolve spawn lane '%s' to non-internal lane", ego_spawn_lane_id_.c_str());
+  // Parse ego_spawn_pose string:
+  //   "x,y,yaw"          — SUMO map coords (yaw = heading deg, 0=North, clockwise)
+  //   "x,y,z,yaw"        — SUMO map coords, z ignored
+  //   "lat,lon,yaw,wgs84"       — WGS84 geographic coords
+  //   "lat,lon,alt,yaw,wgs84"   — WGS84 geographic coords, alt ignored
+  const std::string& pose_str = ego_spawn_pose_;
+  const bool is_wgs84 = pose_str.size() >= 5 &&
+                        pose_str.substr(pose_str.size() - 5) == "wgs84";
+
+  std::vector<double> vals;
+  try {
+    const std::string numeric_part = is_wgs84 ? pose_str.substr(0, pose_str.rfind(',')) : pose_str;
+    std::istringstream ss(numeric_part);
+    std::string token;
+    while (std::getline(ss, token, ',')) {
+      vals.push_back(std::stod(token));
+    }
+  } catch (const std::exception& e) {
+    RCLCPP_ERROR(this->get_logger(), "Failed to parse ego_spawn_pose '%s': %s",
+                 pose_str.c_str(), e.what());
     return;
   }
-  
-  const std::string spawn_lane = resolved_lane.value();
-  if (ego_spawn_lane_id_ != spawn_lane) {
-    RCLCPP_WARN(this->get_logger(), "Spawn lane '%s' is internal; using '%s' instead",
-                ego_spawn_lane_id_.c_str(), spawn_lane.c_str());
-  }
 
-  const std::string spawn_edge = libsumo::Lane::getEdgeID(spawn_lane);
-  
-  if (utils::isInternalEdge(spawn_edge)) {
-    RCLCPP_ERROR(this->get_logger(), "Resolved lane '%s' still on internal edge; cannot spawn", spawn_lane.c_str());
+  if (vals.size() < 3) {
+    RCLCPP_ERROR(this->get_logger(),
+                 "ego_spawn_pose '%s' must provide at least 3 numeric values (coord1,coord2,yaw)",
+                 pose_str.c_str());
     return;
   }
 
-  // Create a route starting from this edge
-  const std::string route_id = ego_vehicle_id_ + "_route";
-  const auto route_ids = libsumo::Route::getIDList();
-  if (std::find(route_ids.begin(), route_ids.end(), route_id) == route_ids.end()) {
-    libsumo::Route::add(route_id, {spawn_edge});
-    RCLCPP_INFO(this->get_logger(), "Created ego route '%s' on edge '%s'", route_id.c_str(), spawn_edge.c_str());
+  double spawn_x = 0.0;
+  double spawn_y = 0.0;
+  double spawn_angle_deg = 0.0;
+
+  if (is_wgs84) {
+    // lat, lon, [alt,] yaw  — alt is the 3rd value when 4 values present, otherwise yaw is 3rd
+    const double lat     = vals[0];
+    const double lon     = vals[1];
+    const double yaw_deg = vals.back();  // last value is always yaw
+    // libsumo::Simulation::convertGeo(x=lon, y=lat, fromGeo=true) → SUMO network coords
+    const auto sumo_pos = libsumo::Simulation::convertGeo(lon, lat, true);
+    spawn_x = sumo_pos.x;
+    spawn_y = sumo_pos.y;
+    spawn_angle_deg = yaw_deg;
+    RCLCPP_INFO(this->get_logger(),
+                "Converted WGS84 (lat=%.6f, lon=%.6f) to SUMO XY (%.2f, %.2f)",
+                lat, lon, spawn_x, spawn_y);
+  } else {
+    // x, y, [z,] yaw  — z is the 3rd value when 4 values present, otherwise yaw is 3rd; z ignored
+    spawn_x = vals[0];
+    spawn_y = vals[1];
+    spawn_angle_deg = vals.back();  // last value is always yaw
   }
+
+  if (ego_vehicle_type_.empty()) ego_vehicle_type_ = "DEFAULT_VEHTYPE";
 
   // Check if vehicle already exists
   const auto vehicle_ids = libsumo::Vehicle::getIDList();
@@ -344,29 +375,45 @@ void SumoItsInterface::initEgoVehicle() {
     return;
   }
 
-  // Spawn and configure vehicle
-  if (ego_vehicle_type_.empty()) ego_vehicle_type_ = "DEFAULT_VEHTYPE";
-  libsumo::Vehicle::add(ego_vehicle_id_, route_id, ego_vehicle_type_, "now", "best",
-                        std::to_string(std::max(0.0, ego_spawn_position_)),
+  // A valid route is required by SUMO; moveToXY will override the actual position.
+  const std::string route_id = ego_vehicle_id_ + "_route";
+  const auto route_ids = libsumo::Route::getIDList();
+  if (std::find(route_ids.begin(), route_ids.end(), route_id) == route_ids.end()) {
+    std::string any_edge;
+    for (const auto& edge : libsumo::Edge::getIDList()) {
+      if (!utils::isInternalEdge(edge)) { any_edge = edge; break; }
+    }
+    if (any_edge.empty()) {
+      RCLCPP_ERROR(this->get_logger(), "No non-internal edges found for ego dummy route");
+      return;
+    }
+    libsumo::Route::add(route_id, {any_edge});
+    RCLCPP_INFO(this->get_logger(), "Created ego dummy route '%s' on edge '%s'",
+                route_id.c_str(), any_edge.c_str());
+  }
+
+  libsumo::Vehicle::add(ego_vehicle_id_, route_id, ego_vehicle_type_, "now", "best", "0",
                         std::to_string(std::max(0.0, ego_spawn_speed_)));
-  libsumo::Vehicle::moveTo(ego_vehicle_id_, spawn_lane, std::max(0.0, ego_spawn_position_));
+  // keepRoute=2: place vehicle at arbitrary XY regardless of route
+  libsumo::Vehicle::moveToXY(ego_vehicle_id_, "", -1, spawn_x, spawn_y, spawn_angle_deg, 2);
+
+  RCLCPP_INFO(this->get_logger(),
+              "Spawned ego vehicle '%s' at SUMO XY (%.2f, %.2f) heading=%.1f deg",
+              ego_vehicle_id_.c_str(), spawn_x, spawn_y, spawn_angle_deg);
+
+  // --- Common post-spawn configuration ---
   libsumo::Vehicle::setSpeedMode(ego_vehicle_id_, 0);
   libsumo::Vehicle::setLaneChangeMode(ego_vehicle_id_, 0);
   libsumo::Vehicle::setSpeed(ego_vehicle_id_, std::max(0.0, ego_spawn_speed_));
-  if (ego_vehicle_length_ > 0.0) {
-    libsumo::Vehicle::setLength(ego_vehicle_id_, ego_vehicle_length_);
-  }
-  if (ego_vehicle_width_ > 0.0) {
-    libsumo::Vehicle::setWidth(ego_vehicle_id_, ego_vehicle_width_);
-  }
-  if (ego_vehicle_height_ > 0.0) {
-    libsumo::Vehicle::setHeight(ego_vehicle_id_, ego_vehicle_height_);
-  }
+  if (ego_vehicle_length_ > 0.0) libsumo::Vehicle::setLength(ego_vehicle_id_, ego_vehicle_length_);
+  if (ego_vehicle_width_ > 0.0)  libsumo::Vehicle::setWidth(ego_vehicle_id_, ego_vehicle_width_);
+  if (ego_vehicle_height_ > 0.0) libsumo::Vehicle::setHeight(ego_vehicle_id_, ego_vehicle_height_);
 
   // Set ego color in SUMO GUI if a valid color is provided
   if (!ego_vehicle_color_.empty()) {
     if (ego_vehicle_color_.size() < 3) {
-      RCLCPP_WARN(this->get_logger(), "ego_vehicle_color expects 3 or 4 values (RGBA), got %zu; skipping color override", ego_vehicle_color_.size());
+      RCLCPP_WARN(this->get_logger(), "ego_vehicle_color expects 3 or 4 values (RGBA), got %zu; skipping color override",
+                  ego_vehicle_color_.size());
     } else {
       auto clamp_channel = [](int64_t value) {
         return static_cast<int>(std::clamp<int64_t>(value, 0, 255));
@@ -403,10 +450,6 @@ void SumoItsInterface::initEgoVehicle() {
   }
 
   ego_spawned_ = true;
-  ego_spawn_lane_id_ = spawn_lane;
-
-  RCLCPP_INFO(this->get_logger(), "Spawned ego vehicle '%s' on lane '%s' at position %.2f m",
-              ego_vehicle_id_.c_str(), spawn_lane.c_str(), ego_spawn_position_);
 }
 
 

@@ -24,8 +24,9 @@
     ego_vehicle_type: "DEFAULT_VEHTYPE"
     ego_control_topic: "~/ego_control"
     ego_data_topic: "~/ego_data"
-    ego_spawn_lane_id: "" # e.g. ":A1_1_0" or "edge_id"
-    ego_spawn_position: 0.0
+    # Spawn pose: "x,y,yaw" or "x,y,z,yaw" (SUMO map coords, z ignored)
+    #             "lat,lon,yaw,wgs84" or "lat,lon,alt,yaw,wgs84" (WGS84 geographic coords, alt ignored)
+    ego_spawn_pose: ""
     ego_spawn_speed: 0.0
     ego_wheelbase: 2.7
     ego_vehicle_length: -1.0    # if negative takes sumo default length of 5.0
