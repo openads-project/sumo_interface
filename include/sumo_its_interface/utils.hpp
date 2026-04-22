@@ -4,8 +4,11 @@
 #include <cstdio>
 #include <filesystem>
 #include <optional>
+#include <sstream>
 #include <string>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include <GeographicLib/UTMUPS.hpp>
 
@@ -126,5 +129,25 @@ bool isInternalEdge(const std::string &edge_id);
 std::optional<std::string> resolveToNonInternalLane(const std::string &lane_id);
 
 perception_msgs::msg::ObjectClassification classifySumoVehicleType(const std::string &sumo_type);
+
+/// Parsed ego spawn pose in SUMO map coordinates.
+struct EgoSpawnPose {
+  double x = 0.0;
+  double y = 0.0;
+  double angle_deg = 0.0;  // SUMO heading (0=North, clockwise, degrees)
+};
+
+/// Parses the ego_spawn_pose parameter string into SUMO XY coordinates.
+/// Supports "x,y,yaw", "x,y,z,yaw", "lat,lon,yaw,wgs84", "lat,lon,alt,yaw,wgs84".
+std::optional<EgoSpawnPose> parseEgoSpawnPose(const std::string &pose_str, const rclcpp::Logger &logger);
+
+/// Adds the ego vehicle to the SUMO simulation by iterating non-internal edges
+/// until one accepts the vehicle type for departure, then calls Vehicle::add.
+/// Returns true on success, false if no valid edge was found.
+bool addEgoVehicleWithRoute(const std::string &vehicle_id, const std::string &vehicle_type, double spawn_speed,
+                            const rclcpp::Logger &logger);
+
+/// Applies an RGBA color (3 or 4 int64 values clamped to [0,255]) to a SUMO vehicle.
+void setVehicleColor(const std::string &vehicle_id, const std::vector<int64_t> &color, const rclcpp::Logger &logger);
 
 }  // namespace sumo_its_interface::utils

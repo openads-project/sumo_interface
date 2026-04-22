@@ -200,14 +200,13 @@ class SumoItsInterface : public rclcpp::Node {
   bool ego_spawned_ = false;
   std::string ego_vehicle_id_ = "ego";
   std::string ego_vehicle_type_ = "car";
-  std::string ego_spawn_lane_id_ = "";
-  double ego_spawn_position_ = 0.0;
+  std::string ego_spawn_pose_ = "";   // Accepted formats: "x,y,yaw" | "x,y,z,yaw" (SUMO coords) | "lat,lon,yaw,wgs84" | "lat,lon,alt,yaw,wgs84"
   double ego_spawn_speed_ = 0.0;
   double ego_wheelbase_ = 2.7;
-  double ego_vehicle_length_ = -1.0;  //-1.0 means use vehicle type default
-  double ego_vehicle_width_ = -1.0;   //-1.0 means use vehicle type default
-  double ego_vehicle_height_ = -1.0;  //-1.0 means use vehicle type default
-  double ego_radius_ = -1.0;          //-1.0 means no filtering
+  double ego_vehicle_length_ = -1.0;  // -1.0 means use vehicle type default
+  double ego_vehicle_width_ = -1.0;   // -1.0 means use vehicle type default
+  double ego_vehicle_height_ = -1.0;  // -1.0 means use vehicle type default
+  double ego_radius_ = -1.0;          // -1.0 means no filtering
   std::string ego_control_topic_ = "~/ego_control";
   std::string ego_data_topic_ = "~/ego_data";
   double ego_base_link_offset_x_;
