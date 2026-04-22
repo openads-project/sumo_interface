@@ -123,43 +123,6 @@ geometry_msgs::msg::TransformStamped computeEgoVehicleTransform(
   return t;
 }
 
-geometry_msgs::msg::TransformStamped computeBaseLinkTransform(
-    const rclcpp::Time& now,
-    const BaseLinkOffset& offset) {
-  
-  geometry_msgs::msg::TransformStamped t;
-  t.header.stamp = now;
-  t.header.frame_id = "ego_vehicle";
-  t.child_frame_id = "base_link";
-
-  t.transform.translation.x = offset.x;
-  t.transform.translation.y = offset.y;
-  t.transform.translation.z = 0.0;
-
-  return t;
-}
-
-EgoFrameConfig applyBaseLinkOffset(const EgoFrameConfig& ego_center, const BaseLinkOffset& offset) {
-  if (!ego_center.enabled) return ego_center;
-
-  // Calculate base_link pose in world
-  // base_link_in_world = ego_center_in_world * offset_in_ego
-
-  tf2::Transform ego_in_world = make2DTransform(ego_center.x, ego_center.y, ego_center.yaw);
-  tf2::Transform offset_in_ego = make2DTransform(offset.x, offset.y, offset.yaw);
-  tf2::Transform base_link_in_world = ego_in_world * offset_in_ego;
-
-  EgoFrameConfig base_link_config;
-  base_link_config.enabled = true;
-  const tf2::Vector3& origin = base_link_in_world.getOrigin();
-  base_link_config.x = origin.x();
-  base_link_config.y = origin.y();
-  base_link_config.yaw = wrapToPi(tf2::getYaw(base_link_in_world.getRotation()));
-  
-  return base_link_config;
-}
-
-
 TransformResult transformToFrame(double sumo_x,
                                  double sumo_y,
                                  double angle_rad,
@@ -172,7 +135,7 @@ TransformResult transformToFrame(double sumo_x,
                                  const std::string &object_id) {
   TransformResult result{};
 
-  // Prefer base_link coordinates when requested and no explicit target frame is active.
+  // Prefer ego_vehicle coordinates when requested and no explicit target frame is active.
   if (ego_config.enabled && !target_config.enabled) {
     const tf2::Transform ego_in_world = make2DTransform(ego_config.x, ego_config.y, ego_config.yaw);
     const tf2::Transform object_in_world = make2DTransform(sumo_x, sumo_y, angle_rad);
@@ -182,7 +145,7 @@ TransformResult transformToFrame(double sumo_x,
     result.x = origin.x();
     result.y = origin.y();
     result.yaw = wrapToPi(tf2::getYaw(object_in_ego.getRotation()));
-    frame_id = "base_link";
+    frame_id = "ego_vehicle";
     result.frame_id = frame_id;
     result.success = true;
     return result;

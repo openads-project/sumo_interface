@@ -32,8 +32,6 @@
     ego_vehicle_width: -1.0     # if negative takes sumo default width of 1.8
     ego_vehicle_height: -1.0    # if negative takes sumo default height of 1.5
     ego_radius: 20.0            # if negative, all vehicles are considered
-    ego_base_link_offset_x: 0.0
-    ego_base_link_offset_y: 0.0
     ego_collision_margin: 0.5   # safety padding (m) added around ego for collision stop
 
     # Optional target frame settings

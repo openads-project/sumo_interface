@@ -37,8 +37,6 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("ego_radius", ego_radius_, "radius in meters for including objects relative to ego (-1 for unlimited)", false);
   this->declareAndLoadParameter("ego_control_topic", ego_control_topic_, "topic name for ego control commands", false);
   this->declareAndLoadParameter("ego_data_topic", ego_data_topic_, "topic name for published ego data", false);
-  this->declareAndLoadParameter("ego_base_link_offset_x", ego_base_link_offset_x_, "x offset of base_link relative to ego vehicle center", false);
-  this->declareAndLoadParameter("ego_base_link_offset_y", ego_base_link_offset_y_, "y offset of base_link relative to ego vehicle center", false);
 
   // Target frame parameters
   this->declareAndLoadParameter("target_frame_id", target_frame_id_, "target frame ID", false);
@@ -271,12 +269,6 @@ void SumoItsInterface::publishMapTransform() {
   tf_static_broadcaster_->sendTransform(t);
   RCLCPP_INFO(this->get_logger(), "Published static transform from %s to sumo_map", t.header.frame_id.c_str());
 
-  if (enable_ego_vehicle_) {
-    utils::BaseLinkOffset offset{ego_base_link_offset_x_, ego_base_link_offset_y_};
-    auto t_base = utils::computeBaseLinkTransform(this->now(), offset);
-    tf_static_broadcaster_->sendTransform(t_base);
-    RCLCPP_INFO(this->get_logger(), "Published static transform from ego_vehicle to base_link");
-  }
 }
 
 void SumoItsInterface::simCallback() {
@@ -539,15 +531,14 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
   list.header.stamp = rostime;
 
   bool ego_available = enable_ego_vehicle_ && ego_spawned_ && ego_pose_initialized_;
-  bool use_base_link_frame = ego_available && !target_frame_config_.enabled;
 
-  utils::EgoFrameConfig ego_center_config{use_base_link_frame, ego_pose_x_, ego_pose_y_, ego_pose_yaw_};
-  utils::BaseLinkOffset offset{ego_base_link_offset_x_, ego_base_link_offset_y_};
-  utils::EgoFrameConfig ego_config = utils::applyBaseLinkOffset(ego_center_config, offset);
+  utils::EgoFrameConfig ego_center_config{ego_available, ego_pose_x_, ego_pose_y_, ego_pose_yaw_};
 
   utils::UtmTrackingState utm_state{initial_zone_, initial_northp_};
 
-  std::string frame_id = use_base_link_frame ? "base_link" : (target_frame_config_.enabled ? target_frame_config_.frame_id : "unset");
+  std::string frame_id = target_frame_config_.enabled
+                           ? target_frame_config_.frame_id
+                           : (ego_available ? "ego_vehicle" : "sumo_map");
 
   auto vehicles = libsumo::Vehicle::getIDList();
 
@@ -559,11 +550,11 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     const auto pos = libsumo::Vehicle::getPosition(id);
     const double angle_rad = utils::sumoAngleToYaw(libsumo::Vehicle::getAngle(id));
 
-    if (!utils::withinRadius(ego_config, pos.x, pos.y, ego_radius_)) {
+    if (!utils::withinRadius(ego_center_config, pos.x, pos.y, ego_radius_)) {
       continue;
     }
 
-    const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_config, target_frame_config_, sumo_map_origin_, frame_id,
+    const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_center_config, target_frame_config_, sumo_map_origin_, frame_id,
                             utm_state, this->get_logger(), id);
 
     if (!transform.success) {
