@@ -5,6 +5,53 @@ namespace utils = sumo_its_interface::utils;
 
 namespace sumo_its_interface {
 
+namespace {
+
+struct OrientedBox2D {
+  tf2::Vector3 center;
+  tf2::Vector3 forward_axis;
+  tf2::Vector3 lateral_axis;
+  double half_length = 0.0;
+  double half_width = 0.0;
+};
+
+OrientedBox2D makeOrientedBox2D(double x,
+                                double y,
+                                double yaw,
+                                double length,
+                                double width,
+                                double margin) {
+  return OrientedBox2D{
+    tf2::Vector3(x, y, 0.0),
+    tf2::Vector3(std::cos(yaw), std::sin(yaw), 0.0),
+    tf2::Vector3(-std::sin(yaw), std::cos(yaw), 0.0),
+    std::max(0.0, length * 0.5) + margin,
+    std::max(0.0, width * 0.5) + margin
+  };
+}
+
+double projectedHalfExtent(const OrientedBox2D &box, const tf2::Vector3 &axis) {
+  return box.half_length * std::abs(axis.dot(box.forward_axis)) +
+         box.half_width * std::abs(axis.dot(box.lateral_axis));
+}
+
+bool boxesOverlap(const OrientedBox2D &lhs, const OrientedBox2D &rhs) {
+  const tf2::Vector3 delta = rhs.center - lhs.center;
+
+  auto separatedOnAxis = [&](const tf2::Vector3 &axis) {
+    const double center_distance = std::abs(delta.dot(axis));
+    const double overlap_limit = projectedHalfExtent(lhs, axis) + projectedHalfExtent(rhs, axis);
+    return center_distance > overlap_limit;
+  };
+
+  return !(separatedOnAxis(lhs.forward_axis) ||
+           separatedOnAxis(lhs.lateral_axis) ||
+           separatedOnAxis(rhs.forward_axis) ||
+           separatedOnAxis(rhs.lateral_axis));
+}
+
+}  // namespace
+
 
 SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   // Simulation parameters
@@ -12,11 +59,13 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("start_on_launch", sumo_start_on_launch_, "start SUMO immediately when GUI is used (adds --start)", false);
   this->declareAndLoadParameter("realtime_factor", rt_factor_, "factor to speed up or slow down simulation time", false);
   this->declareAndLoadParameter("sim_step", sim_step_, "step size for SUMO simulation", false);
-  this->declareAndLoadParameter("sumo_config_file", sumo_config_file_, "path to SUMO configuration file", false);
+  this->declareAndLoadParameter("map", map_, "SUMO map name (e.g. 'campus')", false);
   this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list", false);
   this->declareAndLoadParameter("object_list_topic", object_list_topic_, "topic name for published object list", false);
   this->declareAndLoadParameter("global_object_list_topic", global_object_list_topic_, "topic name for published global object list", false);
   this->declareAndLoadParameter("map_info_topic", map_info_topic_, "topic name for published map info string", false);
+  this->declareAndLoadParameter("sumo_time_to_teleport", sumo_time_to_teleport_,
+                                "SUMO time-to-teleport in seconds (-1 disables jam teleportation)", false);
 
   // TraCI server parameters
   this->declareAndLoadParameter("enable_traci_server", enable_traci_server_, "enable the embedded TraCI server for remote clients", false);
@@ -37,9 +86,6 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("ego_radius", ego_radius_, "radius in meters for including objects relative to ego (-1 for unlimited)", false);
   this->declareAndLoadParameter("ego_control_topic", ego_control_topic_, "topic name for ego control commands", false);
   this->declareAndLoadParameter("ego_data_topic", ego_data_topic_, "topic name for published ego data", false);
-  this->declareAndLoadParameter("ego_wheelbase", ego_wheelbase_, "wheelbase (m) for ego kinematic model", false);
-  this->declareAndLoadParameter("ego_base_link_offset_x", ego_base_link_offset_x_, "x offset of base_link relative to ego vehicle center", false);
-  this->declareAndLoadParameter("ego_base_link_offset_y", ego_base_link_offset_y_, "y offset of base_link relative to ego vehicle center", false);
 
   // Target frame parameters
   this->declareAndLoadParameter("target_frame_id", target_frame_id_, "target frame ID", false);
@@ -171,7 +217,9 @@ void SumoItsInterface::setup() {
   RCLCPP_INFO(this->get_logger(), "SUMO ITS interface node started");
   const std::string sumo_command = headless_mode_ ? "sumo" : "sumo-gui";
 
-  std::vector<std::string> cmd = {sumo_command, "-c", sumo_config_file_, "--no-step-log", "--step-length", std::to_string(sim_step_)};
+  std::vector<std::string> cmd = {sumo_command, "-c", "/sumo-config/" + map_ + ".sumocfg", "--no-step-log", "--step-length", std::to_string(sim_step_)};
+  cmd.emplace_back("--time-to-teleport");
+  cmd.emplace_back(std::to_string(sumo_time_to_teleport_));
 
   if (!headless_mode_ && sumo_start_on_launch_) {
     cmd.emplace_back("--start");
@@ -230,7 +278,7 @@ void SumoItsInterface::setup() {
   // Timer for repeatedly invoking a callback
   sim_timer_ = this->create_wall_timer(std::chrono::duration<double>(sim_step_ / rt_factor_), std::bind(&SumoItsInterface::simCallback, this));
 
-  if (!utils::loadSumoMapOrigin(sumo_config_file_, sumo_map_origin_, this->get_logger())) {
+  if (!utils::loadSumoMapOrigin("/sumo-config/" + map_ + ".sumocfg", sumo_map_origin_, this->get_logger())) {
     RCLCPP_WARN(this->get_logger(), "Falling back to SUMO (0,0) for sumo_map origin");
   }
 
@@ -260,7 +308,7 @@ void SumoItsInterface::setup() {
 }
 
 void SumoItsInterface::publishMapInfo() {
-  const std::string map_name = std::filesystem::path(sumo_config_file_).stem().string();
+  const std::string map_name = map_;
   std_msgs::msg::String msg;
   msg.data = map_name;
   map_info_pub_->publish(msg);
@@ -272,12 +320,6 @@ void SumoItsInterface::publishMapTransform() {
   tf_static_broadcaster_->sendTransform(t);
   RCLCPP_INFO(this->get_logger(), "Published static transform from %s to sumo_map", t.header.frame_id.c_str());
 
-  if (enable_ego_vehicle_) {
-    utils::BaseLinkOffset offset{ego_base_link_offset_x_, ego_base_link_offset_y_};
-    auto t_base = utils::computeBaseLinkTransform(this->now(), offset);
-    tf_static_broadcaster_->sendTransform(t_base);
-    RCLCPP_INFO(this->get_logger(), "Published static transform from ego_vehicle to base_link");
-  }
 }
 
 void SumoItsInterface::simCallback() {
@@ -492,15 +534,14 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
   list.header.stamp = rostime;
 
   bool ego_available = enable_ego_vehicle_ && ego_spawned_ && ego_pose_initialized_;
-  bool use_base_link_frame = ego_available && !target_frame_config_.enabled;
 
-  utils::EgoFrameConfig ego_center_config{use_base_link_frame, ego_pose_x_, ego_pose_y_, ego_pose_yaw_};
-  utils::BaseLinkOffset offset{ego_base_link_offset_x_, ego_base_link_offset_y_};
-  utils::EgoFrameConfig ego_config = utils::applyBaseLinkOffset(ego_center_config, offset);
+  utils::EgoFrameConfig ego_center_config{ego_available, ego_pose_x_, ego_pose_y_, ego_pose_yaw_};
 
   utils::UtmTrackingState utm_state{initial_zone_, initial_northp_};
 
-  std::string frame_id = use_base_link_frame ? "base_link" : (target_frame_config_.enabled ? target_frame_config_.frame_id : "unset");
+  std::string frame_id = target_frame_config_.enabled
+                           ? target_frame_config_.frame_id
+                           : (ego_available ? "ego_vehicle" : "sumo_map");
 
   auto vehicles = libsumo::Vehicle::getIDList();
 
@@ -512,11 +553,11 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     const auto pos = libsumo::Vehicle::getPosition(id);
     const double angle_rad = utils::sumoAngleToYaw(libsumo::Vehicle::getAngle(id));
 
-    if (!utils::withinRadius(ego_config, pos.x, pos.y, ego_radius_)) {
+    if (!utils::withinRadius(ego_center_config, pos.x, pos.y, ego_radius_)) {
       continue;
     }
 
-    const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_config, target_frame_config_, sumo_map_origin_, frame_id,
+    const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_center_config, target_frame_config_, sumo_map_origin_, frame_id,
                             utm_state, this->get_logger(), id);
 
     if (!transform.success) {
@@ -555,7 +596,7 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     auto cls = utils::classifySumoVehicleType(libsumo::Vehicle::getTypeID(id));
     obj.state.classifications.push_back(cls);
 
-    if (frame_id != "unset") list.objects.push_back(obj);
+    list.objects.push_back(obj);
   }
 
   initial_zone_ = utm_state.initial_zone;
@@ -579,7 +620,7 @@ void SumoItsInterface::publishGlobalObjectList(builtin_interfaces::msg::Time ros
 
   utils::EgoFrameConfig ego_frame{};
   utils::UtmTrackingState utm_state{initial_zone_, initial_northp_};
-  std::string frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "unset";
+  std::string frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "sumo_map";
 
   auto vehicles = libsumo::Vehicle::getIDList();
 
@@ -687,12 +728,13 @@ void SumoItsInterface::publishEgoData(const builtin_interfaces::msg::Time & rost
   tf_broadcaster_->sendTransform(t);
 }
 
-bool SumoItsInterface::wouldCollide(double x, double y, double /*yaw*/) const {
-  // Calculate half-diagonal for a conservative circle check
-  double ego_half_diag = std::sqrt(std::pow(ego_vehicle_length_ * 0.5, 2) + std::pow(ego_vehicle_width_ * 0.5, 2));
-  double ego_collision_radius = ego_half_diag + ego_collision_margin_;
-
+bool SumoItsInterface::wouldCollide(double x, double y, double yaw) const {
   try {
+    // Use oriented bounding boxes so nearby traffic in adjacent/opposing lanes does not trigger false stops.
+    const double ego_length = libsumo::Vehicle::getLength(ego_vehicle_id_);
+    const double ego_width = libsumo::Vehicle::getWidth(ego_vehicle_id_);
+    const auto ego_box = makeOrientedBox2D(x, y, yaw, ego_length, ego_width, ego_collision_margin_);
+
     // Get neighbors from Context Subscription
     // This map contains ONLY vehicles within the radius defined in subscribeContext
     auto neighbors = libsumo::Vehicle::getContextSubscriptionResults(ego_vehicle_id_);
@@ -705,19 +747,20 @@ bool SumoItsInterface::wouldCollide(double x, double y, double /*yaw*/) const {
       auto pos = libsumo::Vehicle::getPosition(id);
       double other_len = libsumo::Vehicle::getLength(id);
       double other_wid = libsumo::Vehicle::getWidth(id);
+      double other_yaw = utils::sumoAngleToYaw(libsumo::Vehicle::getAngle(id));
+      const auto other_box = makeOrientedBox2D(pos.x, pos.y, other_yaw, other_len, other_wid, 0.0);
 
-      // --- Collision Logic ---
-      // Quick Manhattan distance check
-      double max_interaction_dist = ego_collision_radius + std::max(other_len, other_wid); 
-      if (std::abs(x - pos.x) > max_interaction_dist || std::abs(y - pos.y) > max_interaction_dist) {
+      // Quick outer-radius cull before the separating-axis test.
+      const double ego_outer_radius = std::hypot(ego_box.half_length, ego_box.half_width);
+      const double other_outer_radius = std::hypot(other_box.half_length, other_box.half_width);
+      const double dx = x - pos.x;
+      const double dy = y - pos.y;
+      const double max_interaction_dist = ego_outer_radius + other_outer_radius;
+      if ((dx * dx + dy * dy) > (max_interaction_dist * max_interaction_dist)) {
         continue;
       }
-      // Circle check
-      double other_radius = std::sqrt(std::pow(other_len * 0.5, 2) + std::pow(other_wid * 0.5, 2));
-      double dist_sq = std::pow(x - pos.x, 2) + std::pow(y - pos.y, 2);
-      double min_dist = ego_collision_radius + other_radius;
 
-      if (dist_sq <= (min_dist * min_dist)) {
+      if (boxesOverlap(ego_box, other_box)) {
         return true;
       }
     }

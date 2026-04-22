@@ -27,7 +27,8 @@ def generate_launch_description():
         DeclareLaunchArgument("log_level", default_value="info", description="ROS logging level (debug, info, warn, error, fatal)"),
         DeclareLaunchArgument("use_sim_time", default_value="true", description="use simulation clock"),
         DeclareLaunchArgument("manual_control_params", default_value=os.path.join(get_package_share_directory("sumo_its_interface"), "config", "params_manual_control.yml"), description="path to manual control parameter file"),
-        DeclareLaunchArgument("sumo_config_file", default_value="/sumo-config/example.sumocfg", description="path to SUMO configuration file (.sumocfg)"),
+        DeclareLaunchArgument("map", default_value="campus", description="SUMO map name (e.g. 'campus')"),
+        DeclareLaunchArgument("ego_spawn_pose", default_value="50.787554,6.045926,2.0,wgs84", description="Ego spawn pose: 'x,y,(z),yaw' (SUMO coords) or 'lat,lon,(alt),yaw,wgs84' (WGS84)"),
         *remappable_topics,
     ]
 
@@ -50,7 +51,7 @@ def generate_launch_description():
             executable="sumo_its_interface",
             namespace=LaunchConfiguration("namespace"),
             name=LaunchConfiguration("name"),
-            parameters=[LaunchConfiguration("params"), {"sumo_config_file": LaunchConfiguration("sumo_config_file")}],
+            parameters=[LaunchConfiguration("params"), {"map": LaunchConfiguration("map")}],
             arguments=["--ros-args", "--log-level", LaunchConfiguration("log_level")],
             remappings=[(la.default_value[0].text, LaunchConfiguration(la.name)) for la in remappable_topics],
             output="screen",

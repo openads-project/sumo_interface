@@ -176,10 +176,11 @@ class SumoItsInterface : public rclcpp::Node {
   double sim_step_ = 0.1;
   double rt_factor_ = 1.0;
   double obj_freq_ = 1.0;
-  std::string sumo_config_file_ = "/sumo-config/example.sumocfg";
+  std::string map_ = "campus";
   std::string object_list_topic_ = "~/object_list";
   std::string global_object_list_topic_ = "~/global_object_list";
   std::string map_info_topic_ = "~/map_info";
+  double sumo_time_to_teleport_ = -1.0;  // -1 disables SUMO jam teleportation
 
   // Target frame configuration
   std::string target_frame_id_ = "";
@@ -209,8 +210,6 @@ class SumoItsInterface : public rclcpp::Node {
   double ego_radius_ = -1.0;          // -1.0 means no filtering
   std::string ego_control_topic_ = "~/ego_control";
   std::string ego_data_topic_ = "~/ego_data";
-  double ego_base_link_offset_x_;
-  double ego_base_link_offset_y_;
   std::vector<int64_t> ego_vehicle_color_{255, 0, 0, 255};
 
   // Ego control state
