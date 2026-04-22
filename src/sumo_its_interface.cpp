@@ -340,8 +340,7 @@ void SumoItsInterface::initEgoVehicle() {
     utils::setVehicleColor(ego_vehicle_id_, ego_vehicle_color_, this->get_logger());
   }
 
-  // Initialize ego state from the spawn pose. Vehicle::add() only schedules the vehicle;
-  // getPosition()/getAngle() return (0,0)/0 until the first step, so use the known spawn values.
+  // Initialize ego state from the spawn pose.
   ego_pose_x_ = pose->x;
   ego_pose_y_ = pose->y;
   ego_pose_yaw_ = utils::sumoAngleToYaw(pose->angle_deg);
