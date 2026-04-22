@@ -28,6 +28,7 @@ def generate_launch_description():
         DeclareLaunchArgument("use_sim_time", default_value="true", description="use simulation clock"),
         DeclareLaunchArgument("manual_control_params", default_value=os.path.join(get_package_share_directory("sumo_its_interface"), "config", "params_manual_control.yml"), description="path to manual control parameter file"),
         DeclareLaunchArgument("map", default_value="campus", description="SUMO map name (e.g. 'campus')"),
+        DeclareLaunchArgument("ego_spawn_pose", default_value="50.787554,6.045926,2.0,wgs84", description="Ego spawn pose: 'x,y,(z),yaw' (SUMO coords) or 'lat,lon,(alt),yaw,wgs84' (WGS84)"),
         *remappable_topics,
     ]
 
