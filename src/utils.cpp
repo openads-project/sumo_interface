@@ -188,6 +188,18 @@ TransformResult transformToFrame(double sumo_x,
     return result;
   }
 
+  // Return raw SUMO-map coordinates when no target frame is configured and base_link is not applicable.
+  if (!target_config.enabled) {
+    if (frame_id == "unset") frame_id = "sumo_map";
+    result.x = sumo_x;
+    result.y = sumo_y;
+    result.yaw = angle_rad;
+    result.frame_id = frame_id;
+    result.success = true;
+    return result;
+  }
+
+  // A target frame is configured: UTM conversion required.
   const auto utm = toUTM(sumo_x, sumo_y, map_origin);
 
   if (target_config.enabled) {
@@ -209,16 +221,6 @@ TransformResult transformToFrame(double sumo_x,
     result.y = origin.y();
     result.yaw = wrapToPi(tf2::getYaw(object_in_target.getRotation()));
     frame_id = target_config.frame_id;
-    result.frame_id = frame_id;
-    result.success = true;
-    return result;
-  }
-
-  if (frame_id == "unset" || frame_id == "sumo_map") {
-    if (frame_id == "unset") frame_id = "sumo_map";
-    result.x = sumo_x;
-    result.y = sumo_y;
-    result.yaw = angle_rad;
     result.frame_id = frame_id;
     result.success = true;
     return result;
@@ -412,6 +414,95 @@ bool loadSumoMapOrigin(const std::string &sumo_config_file,
               geo_origin.y, geo_origin.x,
               origin.utm_zone, origin.utm_northp ? "N" : "S");
   return true;
+}
+
+std::optional<EgoSpawnPose> parseEgoSpawnPose(const std::string& pose_str, const rclcpp::Logger& logger) {
+  if (pose_str.empty()) {
+    RCLCPP_ERROR(logger, "ego_spawn_pose is empty");
+    return std::nullopt;
+  }
+
+  // Identify format and isolate the numeric portion
+  const std::string suffix = ",wgs84";
+  bool is_wgs84 = pose_str.compare(pose_str.size() - suffix.size(), suffix.size(), suffix) == 0;
+  
+  std::string numeric_part = is_wgs84 ? pose_str.substr(0, pose_str.size() - suffix.size()) : pose_str;
+  std::vector<double> vals;
+  std::stringstream ss(numeric_part);
+  std::string token;
+
+  try {
+    while (std::getline(ss, token, ',')) {
+      if (!token.empty()) vals.push_back(std::stod(token));
+    }
+  } catch (const std::exception& e) {
+    RCLCPP_ERROR(logger, "Parsing failed for '%s': %s", pose_str.c_str(), e.what());
+    return std::nullopt;
+  }
+
+  if (vals.size() < 3) {
+    RCLCPP_ERROR(logger, "Invalid ego_spawn_pose '%s': expected (x,y,yaw) or (lat,lon,yaw,wgs84)", pose_str.c_str());
+    return std::nullopt;
+  }
+
+  EgoSpawnPose res;
+  res.angle_deg = vals.back(); // Last value always heading
+
+  if (is_wgs84) {
+    const auto sumo_pos = libsumo::Simulation::convertGeo(vals[1], vals[0], true);
+    res.x = sumo_pos.x;
+    res.y = sumo_pos.y;
+    RCLCPP_INFO(logger, "WGS84 (%.6f, %.6f) -> SUMO XY (%.2f, %.2f)", vals[0], vals[1], res.x, res.y);
+  } else {
+    res.x = vals[0];
+    res.y = vals[1];
+  }
+  return res;
+}
+
+bool addEgoVehicleWithRoute(const std::string &vehicle_id, const std::string &vehicle_type, double spawn_speed, 
+                            const rclcpp::Logger &logger) {
+  const std::string route_base = vehicle_id + "_route";
+  const auto existing_route_ids = libsumo::Route::getIDList();
+  const std::unordered_set<std::string> existing_set(existing_route_ids.begin(), existing_route_ids.end());
+
+  int attempt = 0;
+  for (const auto &edge : libsumo::Edge::getIDList()) {
+    if (isInternalEdge(edge)) continue;
+
+    const std::string route_id = route_base + "_" + std::to_string(attempt);
+    try {
+      if (existing_set.find(route_id) == existing_set.end()) {
+        libsumo::Route::add(route_id, {edge});
+      }
+      libsumo::Vehicle::add(vehicle_id, route_id, vehicle_type, "now", "best", "0",
+                            std::to_string(std::max(0.0, spawn_speed)));
+      RCLCPP_INFO(logger, "Created ego dummy route '%s' on edge '%s'",
+                  route_id.c_str(), edge.c_str());
+      return true;
+    } catch (const libsumo::TraCIException &ex) {
+      RCLCPP_DEBUG(logger, "Edge '%s' rejected for ego vehicle departure: %s",
+                   edge.c_str(), ex.what());
+      ++attempt;
+    }
+  }
+  return false;
+}
+
+void setVehicleColor(const std::string &vehicle_id, const std::vector<int64_t> &color, const rclcpp::Logger &logger) {
+  if (color.size() < 3) {
+    RCLCPP_WARN(logger,
+                "ego_vehicle_color expects 3 or 4 values (RGBA), got %zu; skipping color override",
+                color.size());
+    return;
+  }
+  auto clamp_ch = [](int64_t v) { return static_cast<int>(std::clamp<int64_t>(v, 0, 255)); };
+  const int r = clamp_ch(color[0]);
+  const int g = clamp_ch(color[1]);
+  const int b = clamp_ch(color[2]);
+  const int a = color.size() > 3 ? clamp_ch(color[3]) : 255;
+  libsumo::Vehicle::setColor(vehicle_id, libsumo::TraCIColor{r, g, b, a});
+  RCLCPP_INFO(logger, "Set ego vehicle color to RGBA(%d, %d, %d, %d)", r, g, b, a);
 }
 
 }  // namespace sumo_its_interface::utils
