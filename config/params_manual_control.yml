@@ -1,6 +1,6 @@
-sumo_manual_control:
+/**/*:
   ros__parameters:
-    ego_control_topic: /sumo_its_interface/ego_control
+    ego_control_topic: /sumo/manual_control
     max_speed: 20.0
     max_steering: 0.6
     accel_rate: 3.0           # m/s^2
