@@ -59,7 +59,7 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("start_on_launch", sumo_start_on_launch_, "start SUMO immediately when GUI is used (adds --start)", false);
   this->declareAndLoadParameter("realtime_factor", rt_factor_, "factor to speed up or slow down simulation time", false);
   this->declareAndLoadParameter("sim_step", sim_step_, "step size for SUMO simulation", false);
-  this->declareAndLoadParameter("sumo_config_file", sumo_config_file_, "path to SUMO configuration file", false);
+  this->declareAndLoadParameter("map", map_, "SUMO map name (e.g. 'campus')", false);
   this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list", false);
   this->declareAndLoadParameter("object_list_topic", object_list_topic_, "topic name for published object list", false);
   this->declareAndLoadParameter("global_object_list_topic", global_object_list_topic_, "topic name for published global object list", false);
@@ -217,7 +217,7 @@ void SumoItsInterface::setup() {
   RCLCPP_INFO(this->get_logger(), "SUMO ITS interface node started");
   const std::string sumo_command = headless_mode_ ? "sumo" : "sumo-gui";
 
-  std::vector<std::string> cmd = {sumo_command, "-c", sumo_config_file_, "--no-step-log", "--step-length", std::to_string(sim_step_)};
+  std::vector<std::string> cmd = {sumo_command, "-c", "/sumo-config/" + map_ + ".sumocfg", "--no-step-log", "--step-length", std::to_string(sim_step_)};
   cmd.emplace_back("--time-to-teleport");
   cmd.emplace_back(std::to_string(sumo_time_to_teleport_));
 
@@ -278,7 +278,7 @@ void SumoItsInterface::setup() {
   // Timer for repeatedly invoking a callback
   sim_timer_ = this->create_wall_timer(std::chrono::duration<double>(sim_step_ / rt_factor_), std::bind(&SumoItsInterface::simCallback, this));
 
-  if (!utils::loadSumoMapOrigin(sumo_config_file_, sumo_map_origin_, this->get_logger())) {
+  if (!utils::loadSumoMapOrigin("/sumo-config/" + map_ + ".sumocfg", sumo_map_origin_, this->get_logger())) {
     RCLCPP_WARN(this->get_logger(), "Falling back to SUMO (0,0) for sumo_map origin");
   }
 
@@ -308,7 +308,7 @@ void SumoItsInterface::setup() {
 }
 
 void SumoItsInterface::publishMapInfo() {
-  const std::string map_name = std::filesystem::path(sumo_config_file_).stem().string();
+  const std::string map_name = map_;
   std_msgs::msg::String msg;
   msg.data = map_name;
   map_info_pub_->publish(msg);

@@ -176,7 +176,7 @@ class SumoItsInterface : public rclcpp::Node {
   double sim_step_ = 0.1;
   double rt_factor_ = 1.0;
   double obj_freq_ = 1.0;
-  std::string sumo_config_file_ = "/sumo-config/example.sumocfg";
+  std::string map_ = "campus";
   std::string object_list_topic_ = "~/object_list";
   std::string global_object_list_topic_ = "~/global_object_list";
   std::string map_info_topic_ = "~/map_info";
