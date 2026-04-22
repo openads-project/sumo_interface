@@ -177,8 +177,7 @@ TransformResult transformToFrame(double sumo_x,
     return result;
   }
 
-  if (frame_id == "unset" || frame_id == "sumo_map") {
-    if (frame_id == "unset") frame_id = "sumo_map";
+  if (frame_id == "sumo_map") {
     result.x = sumo_x;
     result.y = sumo_y;
     result.yaw = angle_rad;

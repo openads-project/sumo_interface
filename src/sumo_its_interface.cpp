@@ -593,7 +593,7 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     auto cls = utils::classifySumoVehicleType(libsumo::Vehicle::getTypeID(id));
     obj.state.classifications.push_back(cls);
 
-    if (frame_id != "unset") list.objects.push_back(obj);
+    list.objects.push_back(obj);
   }
 
   initial_zone_ = utm_state.initial_zone;
@@ -617,7 +617,7 @@ void SumoItsInterface::publishGlobalObjectList(builtin_interfaces::msg::Time ros
 
   utils::EgoFrameConfig ego_frame{};
   utils::UtmTrackingState utm_state{initial_zone_, initial_northp_};
-  std::string frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "unset";
+  std::string frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "sumo_map";
 
   auto vehicles = libsumo::Vehicle::getIDList();
 
