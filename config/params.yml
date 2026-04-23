@@ -19,8 +19,10 @@
     enable_ego_vehicle: true
     ego_vehicle_id: "ego"
     ego_vehicle_type: "DEFAULT_VEHTYPE"
-    # Spawn pose: "x,y,yaw" or "x,y,z,yaw" (SUMO map coords, z ignored)
-    #             "lat,lon,yaw,wgs84" or "lat,lon,alt,yaw,wgs84" (WGS84 geographic coords, alt ignored)
+    # Spawn pose:
+    #   XY: "x,y,yaw", "x,y,z,yaw", "x,y,z,roll,pitch,yaw" (z/roll/pitch ignored)
+    #   WGS84:   "lat,lon,yaw,wgs84", "lat,lon,alt,yaw,wgs84", "lat,lon,alt,roll,pitch,yaw,wgs84"
+    #            (alt/roll/pitch ignored)
     ego_wheelbase: 2.7
     ego_vehicle_length: -1.0    # if negative takes sumo default length of 5.0
     ego_vehicle_width: -1.0     # if negative takes sumo default width of 1.8

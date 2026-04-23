@@ -224,7 +224,7 @@ class SumoItsInterface : public rclcpp::Node {
   bool ego_spawned_ = false;
   std::string ego_vehicle_id_ = "ego";
   std::string ego_vehicle_type_ = "car";
-  std::string ego_spawn_pose_ = "";   // Accepted formats: "x,y,yaw" | "x,y,z,yaw" (SUMO coords) | "lat,lon,yaw,wgs84" | "lat,lon,alt,yaw,wgs84"
+  std::string ego_spawn_pose_ = "";
   double ego_spawn_speed_ = 0.0;
   double ego_wheelbase_ = 2.7;
   double ego_vehicle_length_ = -1.0;  // -1.0 means use vehicle type default

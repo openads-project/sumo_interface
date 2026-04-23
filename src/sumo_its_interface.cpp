@@ -74,9 +74,7 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("ego_vehicle_id", ego_vehicle_id_, "unique SUMO ID used for the ego vehicle", false);
   this->declareAndLoadParameter("ego_vehicle_type", ego_vehicle_type_, "SUMO vehicle type for the ego vehicle", false);
   this->declareAndLoadParameter("ego_spawn_speed", ego_spawn_speed_, "initial ego vehicle speed in m/s", false);
-  this->declareAndLoadParameter("ego_spawn_pose", ego_spawn_pose_,
-    "spawn ego vehicle pose: \"x,y,yaw\" or \"x,y,z,yaw\" (SUMO map coords, z ignored), "
-    "\"lat,lon,yaw,wgs84\" or \"lat,lon,alt,yaw,wgs84\" (WGS84 geographic coords, alt ignored)", false);
+  this->declareAndLoadParameter("ego_spawn_pose", ego_spawn_pose_, "spawn ego vehicle pose", false);
   this->declareAndLoadParameter("ego_vehicle_length", ego_vehicle_length_, "configured ego vehicle length in meters (-1.0 for sumo default)", false);
   this->declareAndLoadParameter("ego_vehicle_width", ego_vehicle_width_, "configured ego vehicle width in meters (-1.0 for sumo default)", false);
   this->declareAndLoadParameter("ego_vehicle_height", ego_vehicle_height_, "configured ego vehicle height in meters (-1.0 for sumo default)", false);

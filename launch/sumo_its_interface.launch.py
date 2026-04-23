@@ -32,7 +32,7 @@ def generate_launch_description():
         DeclareLaunchArgument("log_level", default_value="info", description="ROS logging level (debug, info, warn, error, fatal)"),
         DeclareLaunchArgument("use_sim_time", default_value="true", description="use simulation clock"),
         DeclareLaunchArgument("map", default_value="campus", description="SUMO map name (e.g. 'campus')"),
-        DeclareLaunchArgument("ego_spawn_pose", default_value="50.787510,6.045938,90.0,wgs84", description="Ego spawn pose: 'x,y,(z),yaw' (SUMO coords) or 'lat,lon,(alt),yaw,wgs84' (WGS84)"),
+        DeclareLaunchArgument("ego_spawn_pose", default_value="50.787510,6.045938,90.0,wgs84", description="ego spawn pose"),
         *remappable_topics,
     ]
 

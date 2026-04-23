@@ -127,7 +127,12 @@ struct EgoSpawnPose {
 };
 
 /// Parses the ego_spawn_pose parameter string into SUMO XY coordinates.
-/// Supports "x,y,yaw", "x,y,z,yaw", "lat,lon,yaw,wgs84", "lat,lon,alt,yaw,wgs84".
+/// Supports:
+/// - SUMO XY: "x,y,yaw", "x,y,z,yaw", "x,y,z,roll,pitch,yaw" (z/roll/pitch ignored)
+///   yaw is interpreted from +X axis (CCW positive) and converted to SUMO heading.
+/// - WGS84: "lat,lon,yaw,wgs84", "lat,lon,alt,yaw,wgs84",
+///   "lat,lon,alt,roll,pitch,yaw,wgs84" (alt/roll/pitch ignored)
+///   yaw is interpreted from +X axis (CCW positive) and converted to SUMO heading.
 std::optional<EgoSpawnPose> parseEgoSpawnPose(const std::string &pose_str, const rclcpp::Logger &logger);
 
 /// Adds the ego vehicle to the SUMO simulation by iterating non-internal edges
