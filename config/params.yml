@@ -7,9 +7,6 @@
     enable_traci_server: false
     traci_server_port: 8813
     traci_server_num_clients: 0
-    object_list_topic: "~/object_list"
-    global_object_list_topic: "~/global_object_list"
-    map_info_topic: "~/map_info"
     sumo_time_to_teleport: -1.0  # -1 disables automatic jam teleportation
 
     # Simulation map configuration
@@ -20,11 +17,8 @@
 
     # ego_vehicle settings
     enable_ego_vehicle: true
-    manual_control_enabled: false
     ego_vehicle_id: "ego"
     ego_vehicle_type: "DEFAULT_VEHTYPE"
-    ego_control_topic: "~/ego_control"
-    ego_data_topic: "~/ego_data"
     # Spawn pose: "x,y,yaw" or "x,y,z,yaw" (SUMO map coords, z ignored)
     #             "lat,lon,yaw,wgs84" or "lat,lon,alt,yaw,wgs84" (WGS84 geographic coords, alt ignored)
     ego_spawn_pose: "50.787554,6.045926,2.0,wgs84"

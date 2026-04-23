@@ -40,8 +40,7 @@ struct SdlSurface {
 }  // namespace
 
 ManualControlGui::ManualControlGui()
-    : Node("sumo_manual_control") {
-  topic_ = this->declare_parameter<std::string>("ego_control_topic", "/sumo_its_interface/ego_control");
+    : Node("manual_control") {
   max_speed_ = this->declare_parameter<double>("max_speed", 20.0);
   max_steering_ = this->declare_parameter<double>("max_steering", 0.6);
   accel_rate_ = this->declare_parameter<double>("accel_rate", 3.0);           // m/s^2
@@ -51,9 +50,13 @@ ManualControlGui::ManualControlGui()
   steering_decay_ = this->declare_parameter<double>("steering_decay", 2.5);   // rad/s toward 0
   publish_rate_hz_ = this->declare_parameter<double>("publish_rate_hz", 60.0);
 
-  pub_ = this->create_publisher<ackermann_msgs::msg::AckermannDriveStamped>(topic_, 10);
+  controls_manual_pub_ = this->create_publisher<ackermann_msgs::msg::AckermannDriveStamped>("~/controls_manual", 10);
+  manual_control_override_pub_ = this->create_publisher<std_msgs::msg::Bool>("~/manual_control_override", 10);
 
-  RCLCPP_INFO(this->get_logger(), "SUMO manual control started. Publishing on %s", topic_.c_str());
+  RCLCPP_INFO(this->get_logger(),
+              "SUMO manual control started. Publishing manual controls on %s and override state on %s",
+              controls_manual_pub_->get_topic_name(),
+              manual_control_override_pub_->get_topic_name());
 }
 
 void ManualControlGui::update(const InputState &input, double dt) {
@@ -66,10 +69,23 @@ double ManualControlGui::current_steering() const { return current_steering_; }
 double ManualControlGui::max_speed() const { return max_speed_; }
 double ManualControlGui::max_steering() const { return max_steering_; }
 bool ManualControlGui::reverse_mode() const { return reverse_mode_; }
+bool ManualControlGui::manual_control_override_enabled() const { return manual_control_override_; }
 
 void ManualControlGui::handleInput(const InputState &input, double dt) {
   if (input.toggle_reverse) {
     reverse_mode_ = !reverse_mode_;
+  }
+
+  if (input.toggle_manual_override) {
+    manual_control_override_ = !manual_control_override_;
+    RCLCPP_INFO(this->get_logger(), "Manual control override %s",
+                manual_control_override_ ? "enabled" : "disabled");
+  }
+
+  const bool manual_driving_input = input.throttle || input.brake || input.steer_left || input.steer_right || input.full_stop;
+  if (!input.toggle_manual_override && !manual_control_override_ && manual_driving_input) {
+    manual_control_override_ = true;
+    RCLCPP_INFO(this->get_logger(), "Manual control override enabled by keyboard input");
   }
 
   if (input.reset) {
@@ -125,7 +141,11 @@ void ManualControlGui::publishThrottled() {
   msg.header.frame_id = "keyboard_gui";
   msg.drive.speed = current_speed_;
   msg.drive.steering_angle = current_steering_;
-  pub_->publish(msg);
+  controls_manual_pub_->publish(msg);
+
+  std_msgs::msg::Bool override_msg;
+  override_msg.data = manual_control_override_;
+  manual_control_override_pub_->publish(override_msg);
 }
 
 GuiApp::GuiApp(std::shared_ptr<ManualControlGui> node, int width, int height)
@@ -201,7 +221,7 @@ InputState GuiApp::readInput(bool &running) {
     if (e.type == SDL_QUIT) {
       running = false;
       state.quit = true;
-    } else if (e.type == SDL_KEYDOWN) {
+    } else if (e.type == SDL_KEYDOWN && e.key.repeat == 0) {
       if (e.key.keysym.sym == SDLK_ESCAPE) {
         running = false;
         state.quit = true;
@@ -210,6 +230,7 @@ InputState GuiApp::readInput(bool &running) {
       if (e.key.keysym.sym == SDLK_SPACE) state.full_stop = true;
       if (e.key.keysym.sym == SDLK_0) state.center_steer = true;
       if (e.key.keysym.sym == SDLK_q) state.toggle_reverse = true;
+      if (e.key.keysym.sym == SDLK_b) state.toggle_manual_override = true;
     }
   }
 
@@ -244,7 +265,7 @@ std::string GuiApp::fmtNumber(double value, int precision) const {
 void GuiApp::drawHeader() {
   const std::string title = "SUMO Manual Control";
   drawText(title, 20, 18, {230, 230, 230, 255}, big_font_);
-  drawText("W (Up): Throttle | S (Down): Brake | A (Left) / D (Right): Steer | Q: Reverse | Space: Full Stop | R: Reset | ESC: Quit",
+  drawText("W (Up): Throttle | S (Down): Brake | A (Left) / D (Right): Steer | B: Manual Override | Q: Reverse | Space: Full Stop | R: Reset | ESC: Quit",
            20, 52, {180, 180, 180, 255}, font_);
 }
 
@@ -334,6 +355,7 @@ void GuiApp::drawSteeringGauge() {
 
 void GuiApp::drawFooter() {
   std::vector<std::string> lines;
+  lines.emplace_back(std::string("Manual override: ") + (node_->manual_control_override_enabled() ? "ON" : "off"));
   lines.emplace_back(std::string("Reverse: ") + (node_->reverse_mode() ? "ON" : "off"));
   lines.emplace_back("Max speed: " + fmtNumber(node_->max_speed(), 1) + " m/s");
   lines.emplace_back("Max steering: " + fmtNumber(node_->max_steering(), 2) + " rad");

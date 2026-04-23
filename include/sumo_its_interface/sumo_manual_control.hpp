@@ -8,6 +8,7 @@
 
 #include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <std_msgs/msg/bool.hpp>
 
 struct InputState {
   bool throttle = false;
@@ -18,6 +19,7 @@ struct InputState {
   bool reset = false;
   bool center_steer = false;
   bool toggle_reverse = false;
+  bool toggle_manual_override = false;
   bool quit = false;
 };
 
@@ -32,12 +34,12 @@ public:
   double max_speed() const;
   double max_steering() const;
   bool reverse_mode() const;
+  bool manual_control_override_enabled() const;
 
 private:
   void handleInput(const InputState &input, double dt);
   void publishThrottled();
 
-  std::string topic_;
   double max_speed_{};
   double max_steering_{};
   double accel_rate_{};
@@ -50,9 +52,11 @@ private:
   double current_speed_{};
   double current_steering_{};
   bool reverse_mode_ = false;
+  bool manual_control_override_ = false;
 
   rclcpp::Time last_pub_time_{0, 0, RCL_ROS_TIME};
-  rclcpp::Publisher<ackermann_msgs::msg::AckermannDriveStamped>::SharedPtr pub_;
+  rclcpp::Publisher<ackermann_msgs::msg::AckermannDriveStamped>::SharedPtr controls_manual_pub_;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr manual_control_override_pub_;
 };
 
 class GuiApp {
