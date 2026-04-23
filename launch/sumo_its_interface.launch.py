@@ -81,6 +81,6 @@ def generate_launch_description():
         *args,
         SetParameter("use_sim_time", LaunchConfiguration("use_sim_time")),
         SetParameter("map", LaunchConfiguration("map")),
-        SetParameter("ego_spawn_pose", LaunchConfiguration("ego_spawn_pose"))
+        SetParameter("ego_spawn_pose", LaunchConfiguration("ego_spawn_pose")),
         *nodes,
     ])
