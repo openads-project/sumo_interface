@@ -266,7 +266,10 @@ void SumoItsInterface::setup() {
   RCLCPP_INFO(this->get_logger(), "Publishing object-list to '%s'", obj_publisher_->get_topic_name());
   global_obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/global_object_list", 10);
   RCLCPP_INFO(this->get_logger(), "Publishing global object-list to '%s'", global_obj_publisher_->get_topic_name());
-  map_info_pub_ = this->create_publisher<std_msgs::msg::String>("~/map_info", 1);
+  rclcpp::QoS qos_latching = rclcpp::QoS(rclcpp::KeepLast(1));
+  qos_latching.transient_local();
+  qos_latching.reliable();
+  map_info_pub_ = this->create_publisher<std_msgs::msg::String>("~/map_info", qos_latching);
   RCLCPP_INFO(this->get_logger(), "Publishing map info to '%s'", map_info_pub_->get_topic_name());
   publishMapInfo();
 
