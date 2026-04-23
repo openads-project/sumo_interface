@@ -21,13 +21,12 @@
     ego_vehicle_type: "DEFAULT_VEHTYPE"
     # Spawn pose: "x,y,yaw" or "x,y,z,yaw" (SUMO map coords, z ignored)
     #             "lat,lon,yaw,wgs84" or "lat,lon,alt,yaw,wgs84" (WGS84 geographic coords, alt ignored)
-    ego_spawn_pose: "50.787554,6.045926,2.0,wgs84"
     ego_wheelbase: 2.7
     ego_vehicle_length: -1.0    # if negative takes sumo default length of 5.0
     ego_vehicle_width: -1.0     # if negative takes sumo default width of 1.8
     ego_vehicle_height: -1.0    # if negative takes sumo default height of 1.5
-    ego_radius: 20.0            # if negative, all vehicles are considered
-    ego_collision_margin: 0.5   # safety padding (m) added around ego for collision stop
+    ego_radius: 100.0            # if negative, all vehicles are considered
+    ego_collision_margin: 0.25   # safety padding (m) added around ego for collision stop
 
     # Optional target frame settings
     target_frame_id: ""

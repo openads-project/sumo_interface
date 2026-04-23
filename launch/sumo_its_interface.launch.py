@@ -13,9 +13,9 @@ from launch_ros.actions import Node, SetParameter
 
 def generate_launch_description():
     remappable_topics = [
+        DeclareLaunchArgument("ego_data_topic", default_value="~/ego_data", description="topic name for published ego data"),
         DeclareLaunchArgument("object_list_topic", default_value="~/object_list", description="topic name for published object list"),
         DeclareLaunchArgument("global_object_list_topic", default_value="~/global_object_list", description="topic name for published global object list"),
-        DeclareLaunchArgument("ego_data_topic", default_value="~/ego_data", description="topic name for published ego data"),
         DeclareLaunchArgument("controls_automated_topic", default_value="/control/ackermann_trajectory_control/controls", description="topic name for automated ego control commands"),
         DeclareLaunchArgument("controls_manual_topic", default_value="/sumo/manual_control/controls_manual", description="topic name for manual ego control commands"),
         DeclareLaunchArgument("manual_control_override_topic", default_value="/sumo/manual_control_override", description="topic name for manual control override"),
@@ -32,7 +32,7 @@ def generate_launch_description():
         DeclareLaunchArgument("log_level", default_value="info", description="ROS logging level (debug, info, warn, error, fatal)"),
         DeclareLaunchArgument("use_sim_time", default_value="true", description="use simulation clock"),
         DeclareLaunchArgument("map", default_value="campus", description="SUMO map name (e.g. 'campus')"),
-        DeclareLaunchArgument("ego_spawn_pose", default_value="50.787554,6.045926,2.0,wgs84", description="Ego spawn pose: 'x,y,(z),yaw' (SUMO coords) or 'lat,lon,(alt),yaw,wgs84' (WGS84)"),
+        DeclareLaunchArgument("ego_spawn_pose", default_value="50.787510,6.045938,90.0,wgs84", description="Ego spawn pose: 'x,y,(z),yaw' (SUMO coords) or 'lat,lon,(alt),yaw,wgs84' (WGS84)"),
         *remappable_topics,
     ]
 
