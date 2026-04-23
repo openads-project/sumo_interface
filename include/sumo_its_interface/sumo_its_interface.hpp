@@ -20,6 +20,7 @@
 
 #include <rclcpp/rclcpp.hpp>
 
+#include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <rosgraph_msgs/msg/clock.hpp>
 #include <perception_msgs/msg/ego_data.hpp>
@@ -115,9 +116,32 @@ class SumoItsInterface : public rclcpp::Node {
   void publishEgoData(const builtin_interfaces::msg::Time & rostime);
 
   /**
-   * @brief Handles incoming ego control commands
+   * @brief Handles incoming automated ego control commands
    */
-  void handleEgoControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg);
+  void handleAutomatedControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg);
+
+  /**
+   * @brief Handles incoming manual ego control commands
+   */
+  void handleManualControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg);
+
+  /**
+   * @brief Handles manual control override state changes
+   */
+  void handleManualControlOverride(const std_msgs::msg::Bool::SharedPtr msg);
+
+  struct EgoControlCommand {
+    double speed = 0.0;
+    std::optional<double> accel{std::nullopt};
+    double steering = 0.0;
+  };
+
+  /**
+   * @brief Stores the latest command for one control source
+   */
+  void updateControlCommand(EgoControlCommand &command,
+                            const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg,
+                            const char *source_name);
 
  private:
   /**
@@ -161,9 +185,11 @@ class SumoItsInterface : public rclcpp::Node {
   rclcpp::TimerBase::SharedPtr sim_timer_;
 
   /**
-   * @brief Subscription for ego control commands
+   * @brief Subscriptions for ego control commands
    */
-  rclcpp::Subscription<ackermann_msgs::msg::AckermannDriveStamped>::SharedPtr ego_control_sub_;
+  rclcpp::Subscription<ackermann_msgs::msg::AckermannDriveStamped>::SharedPtr automated_control_sub_;
+  rclcpp::Subscription<ackermann_msgs::msg::AckermannDriveStamped>::SharedPtr manual_control_sub_;
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr manual_control_override_sub_;
 
   // Frame configuration variables
   utils::TargetFrameConfig target_frame_config_;
@@ -177,9 +203,6 @@ class SumoItsInterface : public rclcpp::Node {
   double rt_factor_ = 1.0;
   double obj_freq_ = 1.0;
   std::string map_ = "campus";
-  std::string object_list_topic_ = "~/object_list";
-  std::string global_object_list_topic_ = "~/global_object_list";
-  std::string map_info_topic_ = "~/map_info";
   double sumo_time_to_teleport_ = -1.0;  // -1 disables SUMO jam teleportation
 
   // Target frame configuration
@@ -201,22 +224,20 @@ class SumoItsInterface : public rclcpp::Node {
   bool ego_spawned_ = false;
   std::string ego_vehicle_id_ = "ego";
   std::string ego_vehicle_type_ = "car";
-  std::string ego_spawn_pose_ = "";   // Accepted formats: "x,y,yaw" | "x,y,z,yaw" (SUMO coords) | "lat,lon,yaw,wgs84" | "lat,lon,alt,yaw,wgs84"
+  std::string ego_spawn_pose_ = "";
   double ego_spawn_speed_ = 0.0;
   double ego_wheelbase_ = 2.7;
   double ego_vehicle_length_ = -1.0;  // -1.0 means use vehicle type default
   double ego_vehicle_width_ = -1.0;   // -1.0 means use vehicle type default
   double ego_vehicle_height_ = -1.0;  // -1.0 means use vehicle type default
   double ego_radius_ = -1.0;          // -1.0 means no filtering
-  std::string ego_control_topic_ = "~/ego_control";
-  std::string ego_data_topic_ = "~/ego_data";
   std::vector<int64_t> ego_vehicle_color_{255, 0, 0, 255};
 
   // Ego control state
   std::mutex ego_command_mutex_;
-  double ego_target_speed_ = 0.0;
-  std::optional<double> ego_target_accel_{std::nullopt};
-  double ego_target_steering_ = 0.0;
+  EgoControlCommand automated_control_command_{};
+  EgoControlCommand manual_control_command_{};
+  bool manual_control_override_ = false;
   double ego_current_speed_ = 0.0;
   double ego_current_accel_ = 0.0;
   double ego_current_yaw_rate_ = 0.0;

@@ -61,9 +61,6 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("sim_step", sim_step_, "step size for SUMO simulation", false);
   this->declareAndLoadParameter("map", map_, "SUMO map name (e.g. 'campus')", false);
   this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list", false);
-  this->declareAndLoadParameter("object_list_topic", object_list_topic_, "topic name for published object list", false);
-  this->declareAndLoadParameter("global_object_list_topic", global_object_list_topic_, "topic name for published global object list", false);
-  this->declareAndLoadParameter("map_info_topic", map_info_topic_, "topic name for published map info string", false);
   this->declareAndLoadParameter("sumo_time_to_teleport", sumo_time_to_teleport_,
                                 "SUMO time-to-teleport in seconds (-1 disables jam teleportation)", false);
 
@@ -77,15 +74,11 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("ego_vehicle_id", ego_vehicle_id_, "unique SUMO ID used for the ego vehicle", false);
   this->declareAndLoadParameter("ego_vehicle_type", ego_vehicle_type_, "SUMO vehicle type for the ego vehicle", false);
   this->declareAndLoadParameter("ego_spawn_speed", ego_spawn_speed_, "initial ego vehicle speed in m/s", false);
-  this->declareAndLoadParameter("ego_spawn_pose", ego_spawn_pose_,
-    "spawn ego vehicle pose: \"x,y,yaw\" or \"x,y,z,yaw\" (SUMO map coords, z ignored), "
-    "\"lat,lon,yaw,wgs84\" or \"lat,lon,alt,yaw,wgs84\" (WGS84 geographic coords, alt ignored)", false);
+  this->declareAndLoadParameter("ego_spawn_pose", ego_spawn_pose_, "spawn ego vehicle pose", false);
   this->declareAndLoadParameter("ego_vehicle_length", ego_vehicle_length_, "configured ego vehicle length in meters (-1.0 for sumo default)", false);
   this->declareAndLoadParameter("ego_vehicle_width", ego_vehicle_width_, "configured ego vehicle width in meters (-1.0 for sumo default)", false);
   this->declareAndLoadParameter("ego_vehicle_height", ego_vehicle_height_, "configured ego vehicle height in meters (-1.0 for sumo default)", false);
   this->declareAndLoadParameter("ego_radius", ego_radius_, "radius in meters for including objects relative to ego (-1 for unlimited)", false);
-  this->declareAndLoadParameter("ego_control_topic", ego_control_topic_, "topic name for ego control commands", false);
-  this->declareAndLoadParameter("ego_data_topic", ego_data_topic_, "topic name for published ego data", false);
 
   // Target frame parameters
   this->declareAndLoadParameter("target_frame_id", target_frame_id_, "target frame ID", false);
@@ -96,9 +89,9 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("target_frame_utm_northp", target_frame_utm_northp_, "target frame UTM north/south hemisphere", false);
 
   // Initialize ego control state
-  ego_target_speed_ = std::max(0.0, ego_spawn_speed_);
-  ego_target_steering_ = 0.0;
-  ego_target_accel_ = std::nullopt;
+  automated_control_command_.speed = std::max(0.0, ego_spawn_speed_);
+  automated_control_command_.steering = 0.0;
+  automated_control_command_.accel = std::nullopt;
 
   tf_static_broadcaster_ = std::make_shared<tf2_ros::StaticTransformBroadcaster>(this);
   tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
@@ -267,11 +260,14 @@ void SumoItsInterface::setup() {
   // Publisher for publishing outgoing messages
   clock_publisher_ = this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 10);
   RCLCPP_INFO(this->get_logger(), "Publishing clock to '%s'", clock_publisher_->get_topic_name());
-  obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>(object_list_topic_, 10);
+  obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/object_list", 10);
   RCLCPP_INFO(this->get_logger(), "Publishing object-list to '%s'", obj_publisher_->get_topic_name());
-  global_obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>(global_object_list_topic_, 10);
+  global_obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/global_object_list", 10);
   RCLCPP_INFO(this->get_logger(), "Publishing global object-list to '%s'", global_obj_publisher_->get_topic_name());
-  map_info_pub_ = this->create_publisher<std_msgs::msg::String>(map_info_topic_, 1);
+  rclcpp::QoS qos_latching = rclcpp::QoS(rclcpp::KeepLast(1));
+  qos_latching.transient_local();
+  qos_latching.reliable();
+  map_info_pub_ = this->create_publisher<std_msgs::msg::String>("~/map_info", qos_latching);
   RCLCPP_INFO(this->get_logger(), "Publishing map info to '%s'", map_info_pub_->get_topic_name());
   publishMapInfo();
 
@@ -297,12 +293,20 @@ void SumoItsInterface::setup() {
 
   // Setup ego vehicle if enabled
   if (enable_ego_vehicle_) {
-    ego_data_pub_ = this->create_publisher<perception_msgs::msg::EgoData>(ego_data_topic_, 10);
+    ego_data_pub_ = this->create_publisher<perception_msgs::msg::EgoData>("~/ego_data", 10);
     RCLCPP_INFO(this->get_logger(), "Publishing ego data to '%s'", ego_data_pub_->get_topic_name());
-    ego_control_sub_ = this->create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
-      ego_control_topic_, 10,
-      std::bind(&SumoItsInterface::handleEgoControl, this, std::placeholders::_1));
-    RCLCPP_INFO(this->get_logger(), "Subscribed to ego control topic: '%s'", ego_control_topic_.c_str());
+    automated_control_sub_ = this->create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
+      "~/controls_automated", 10,
+      std::bind(&SumoItsInterface::handleAutomatedControl, this, std::placeholders::_1));
+    manual_control_sub_ = this->create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
+      "~/controls_manual", 10,
+      std::bind(&SumoItsInterface::handleManualControl, this, std::placeholders::_1));
+    manual_control_override_sub_ = this->create_subscription<std_msgs::msg::Bool>(
+      "~/manual_control_override", 10,
+      std::bind(&SumoItsInterface::handleManualControlOverride, this, std::placeholders::_1));
+    RCLCPP_INFO(this->get_logger(), "Subscribed to automated control topic: '%s'", automated_control_sub_->get_topic_name());
+    RCLCPP_INFO(this->get_logger(), "Subscribed to manual control topic: '%s'", manual_control_sub_->get_topic_name());
+    RCLCPP_INFO(this->get_logger(), "Subscribed to manual control override topic: '%s'", manual_control_override_sub_->get_topic_name());
     initEgoVehicle();
   }
 }
@@ -396,38 +400,80 @@ void SumoItsInterface::initEgoVehicle() {
 
   {
     std::lock_guard<std::mutex> lock(ego_command_mutex_);
-    ego_target_speed_ = ego_current_speed_;
-    ego_target_steering_ = 0.0;
-    ego_target_accel_ = std::nullopt;
+    automated_control_command_.speed = ego_current_speed_;
+    automated_control_command_.steering = 0.0;
+    automated_control_command_.accel = std::nullopt;
+    manual_control_command_.speed = 0.0;
+    manual_control_command_.steering = 0.0;
+    manual_control_command_.accel = std::nullopt;
   }
 
   ego_spawned_ = true;
 }
 
 
-void SumoItsInterface::handleEgoControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg) {
+void SumoItsInterface::updateControlCommand(EgoControlCommand &command,
+                                            const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg,
+                                            const char *source_name) {
+  command.speed = msg->drive.speed;
+  // Treat near-zero acceleration as "not provided" so speed setpoints work as expected
+  if (std::isfinite(msg->drive.acceleration) && std::abs(msg->drive.acceleration) > 1e-3) {
+    command.accel = msg->drive.acceleration;
+  } else {
+    command.accel = std::nullopt;
+  }
+  command.steering = msg->drive.steering_angle;
+
+  RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 200,
+                       "%s control received: speed=%.2f m/s accel=%.2f m/s^2 steer=%.3f rad",
+                       source_name,
+                       command.speed,
+                       command.accel.has_value() ? command.accel.value() : 0.0,
+                       command.steering);
+}
+
+void SumoItsInterface::handleAutomatedControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg) {
   if (!enable_ego_vehicle_) return;
 
   if (!ego_spawned_) {
-    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS, "Received ego control before vehicle spawned");
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
+                         "Received automated control before vehicle spawned");
     return;
   }
 
   std::lock_guard<std::mutex> lock(ego_command_mutex_);
-  ego_target_speed_ = msg->drive.speed;
-  // Treat near-zero acceleration as "not provided" so speed setpoints work as expected
-  if (std::isfinite(msg->drive.acceleration) && std::abs(msg->drive.acceleration) > 1e-3) {
-    ego_target_accel_ = msg->drive.acceleration;
-  } else {
-    ego_target_accel_ = std::nullopt;
-  }
-  ego_target_steering_ = msg->drive.steering_angle;
+  updateControlCommand(automated_control_command_, msg, "Automated");
+}
 
-  RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 200,
-                       "Ego control received: speed=%.2f m/s accel=%.2f m/s^2 steer=%.3f rad",
-                       ego_target_speed_,
-                       ego_target_accel_.has_value() ? ego_target_accel_.value() : 0.0,
-                       ego_target_steering_);
+void SumoItsInterface::handleManualControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg) {
+  if (!enable_ego_vehicle_) return;
+
+  if (!ego_spawned_) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
+                         "Received manual control before vehicle spawned");
+    return;
+  }
+
+  std::lock_guard<std::mutex> lock(ego_command_mutex_);
+  updateControlCommand(manual_control_command_, msg, "Manual");
+}
+
+void SumoItsInterface::handleManualControlOverride(const std_msgs::msg::Bool::SharedPtr msg) {
+  if (!enable_ego_vehicle_) return;
+
+  bool changed = false;
+  bool override_enabled = false;
+  {
+    std::lock_guard<std::mutex> lock(ego_command_mutex_);
+    changed = (manual_control_override_ != msg->data);
+    manual_control_override_ = msg->data;
+    override_enabled = manual_control_override_;
+  }
+
+  if (changed) {
+    RCLCPP_INFO(this->get_logger(), "Manual control override %s",
+                override_enabled ? "enabled" : "disabled");
+  }
 }
 
 
@@ -435,15 +481,15 @@ void SumoItsInterface::applyEgoControl() {
   if (!enable_ego_vehicle_ || !ego_spawned_) return;
 
   // Ensure context subscription
-if (!context_subscribed_) {
-  try {
-    std::vector<int> vars = {libsumo::VAR_POSITION};
-    libsumo::Vehicle::subscribeContext(ego_vehicle_id_, libsumo::CMD_GET_VEHICLE_VARIABLE, COLLISION_CHECK_RADIUS, vars);
-    context_subscribed_ = true;
-  } catch (const libsumo::TraCIException & ex) {
-    RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), 1000, 
-      "Failed to subscribe to ego context: %s", ex.what());
-  }
+  if (!context_subscribed_) {
+    try {
+      std::vector<int> vars = {libsumo::VAR_POSITION};
+      libsumo::Vehicle::subscribeContext(ego_vehicle_id_, libsumo::CMD_GET_VEHICLE_VARIABLE, COLLISION_CHECK_RADIUS, vars);
+      context_subscribed_ = true;
+    } catch (const libsumo::TraCIException & ex) {
+      RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
+                            "Failed to subscribe to ego context: %s", ex.what());
+    }
   }
 
   // Initialize pose if needed
@@ -460,15 +506,16 @@ if (!context_subscribed_) {
     }
   }
 
-  double target_speed;
-  std::optional<double> target_accel;
-  double target_steering;
+  EgoControlCommand active_command;
   {
     std::lock_guard<std::mutex> lock(ego_command_mutex_);
-    target_speed = ego_target_speed_;
-    target_accel = ego_target_accel_;
-    target_steering = ego_target_steering_;
+    active_command = manual_control_override_ ? manual_control_command_ : automated_control_command_;
   }
+
+  const double target_speed = active_command.speed;
+  const std::optional<double> target_accel = active_command.accel;
+  const double target_steering = active_command.steering;
+
   // Allow negative speeds for reverse motion
   // Update speed
   const double dt = sim_step_;

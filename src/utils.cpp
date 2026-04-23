@@ -385,9 +385,19 @@ std::optional<EgoSpawnPose> parseEgoSpawnPose(const std::string& pose_str, const
     return std::nullopt;
   }
 
+  auto normalize_heading_deg = [](double heading_deg) {
+    double normalized = std::fmod(heading_deg, 360.0);
+    if (normalized < 0.0) {
+      normalized += 360.0;
+    }
+    return normalized;
+  };
+
   // Identify format and isolate the numeric portion
   const std::string suffix = ",wgs84";
-  bool is_wgs84 = pose_str.compare(pose_str.size() - suffix.size(), suffix.size(), suffix) == 0;
+  const bool is_wgs84 =
+      pose_str.size() >= suffix.size() &&
+      pose_str.compare(pose_str.size() - suffix.size(), suffix.size(), suffix) == 0;
   
   std::string numeric_part = is_wgs84 ? pose_str.substr(0, pose_str.size() - suffix.size()) : pose_str;
   std::vector<double> vals;
@@ -404,21 +414,39 @@ std::optional<EgoSpawnPose> parseEgoSpawnPose(const std::string& pose_str, const
   }
 
   if (vals.size() < 3) {
-    RCLCPP_ERROR(logger, "Invalid ego_spawn_pose '%s': expected (x,y,yaw) or (lat,lon,yaw,wgs84)", pose_str.c_str());
+    RCLCPP_ERROR(logger,
+                 "Invalid ego_spawn_pose '%s': expected at least 3 values, e.g. "
+                 "\"x,y,yaw\" or \"lat,lon,yaw,wgs84\"",
+                 pose_str.c_str());
     return std::nullopt;
   }
 
-  EgoSpawnPose res;
-  res.angle_deg = vals.back(); // Last value always heading
+  if (vals.size() > 3) {
+    RCLCPP_INFO(logger,
+                "ego_spawn_pose '%s': ignoring %zu optional value(s) between position and yaw",
+                pose_str.c_str(), vals.size() - 3);
+  }
 
+  const double yaw_deg = vals.back();
+
+  EgoSpawnPose res;
   if (is_wgs84) {
     const auto sumo_pos = libsumo::Simulation::convertGeo(vals[1], vals[0], true);
     res.x = sumo_pos.x;
     res.y = sumo_pos.y;
-    RCLCPP_INFO(logger, "WGS84 (%.6f, %.6f) -> SUMO XY (%.2f, %.2f)", vals[0], vals[1], res.x, res.y);
+    // WGS84 input also uses yaw from +X axis (CCW positive), convert to SUMO heading.
+    res.angle_deg = normalize_heading_deg(90.0 - yaw_deg);
+    RCLCPP_INFO(logger,
+                "WGS84 (%.6f, %.6f) yaw %.2f deg (from +X) -> SUMO XY (%.2f, %.2f), SUMO heading %.2f deg",
+                vals[0], vals[1], yaw_deg, res.x, res.y, res.angle_deg);
   } else {
     res.x = vals[0];
     res.y = vals[1];
+    // XY input provides yaw from +X axis (CCW positive), convert to SUMO heading.
+    res.angle_deg = normalize_heading_deg(90.0 - yaw_deg);
+    RCLCPP_INFO(logger,
+                "SUMO XY (%.2f, %.2f) yaw %.2f deg (from +X) -> SUMO heading %.2f deg",
+                res.x, res.y, yaw_deg, res.angle_deg);
   }
   return res;
 }

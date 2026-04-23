@@ -60,6 +60,7 @@ ament_target_dependencies(${TARGET_NAME}
 ament_target_dependencies(sumo_manual_control
   ackermann_msgs
   rclcpp
+  std_msgs
 )
 
 find_library(SUMOCPP_LIB sumocpp)
