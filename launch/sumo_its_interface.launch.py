@@ -21,12 +21,13 @@ def generate_launch_description():
     ]
 
     args = [
-        DeclareLaunchArgument("name", default_value="sumo_its_interface", description="node name"),
+        DeclareLaunchArgument("name", default_value="its_interface", description="node name"),
+        DeclareLaunchArgument("manual_control_name", default_value="manual_control", description="manual control node name"),
         DeclareLaunchArgument("namespace", default_value="", description="node namespace"),
         DeclareLaunchArgument("params", default_value=os.path.join(get_package_share_directory("sumo_its_interface"), "config", "params.yml"), description="path to parameter file"),
+        DeclareLaunchArgument("manual_control_params", default_value=os.path.join(get_package_share_directory("sumo_its_interface"), "config", "params_manual_control.yml"), description="path to manual control parameter file"),
         DeclareLaunchArgument("log_level", default_value="info", description="ROS logging level (debug, info, warn, error, fatal)"),
         DeclareLaunchArgument("use_sim_time", default_value="true", description="use simulation clock"),
-        DeclareLaunchArgument("manual_control_params", default_value=os.path.join(get_package_share_directory("sumo_its_interface"), "config", "params_manual_control.yml"), description="path to manual control parameter file"),
         DeclareLaunchArgument("map", default_value="campus", description="SUMO map name (e.g. 'campus')"),
         DeclareLaunchArgument("ego_spawn_pose", default_value="50.787554,6.045926,2.0,wgs84", description="Ego spawn pose: 'x,y,(z),yaw' (SUMO coords) or 'lat,lon,(alt),yaw,wgs84' (WGS84)"),
         *remappable_topics,
@@ -46,7 +47,7 @@ def generate_launch_description():
             print(f"[launch] Could not read manual_control_enabled from {params_path}: {e}. Falling back to true.")
             manual_control_enabled = True
 
-        base_node = Node(
+        its_interface_node = Node(
             package="sumo_its_interface",
             executable="sumo_its_interface",
             namespace=LaunchConfiguration("namespace"),
@@ -58,11 +59,11 @@ def generate_launch_description():
             emulate_tty=True,
         )
 
-        manual_node = Node(
+        manual_control_node = Node(
             package="sumo_its_interface",
             executable="sumo_manual_control",
             namespace=LaunchConfiguration("namespace"),
-            name="sumo_manual_control",
+            name=LaunchConfiguration("manual_control_name"),
             parameters=[LaunchConfiguration("manual_control_params")],
             condition=IfCondition(str(manual_control_enabled).lower()),
             output="screen",
@@ -71,8 +72,8 @@ def generate_launch_description():
 
         return [
             SetParameter("use_sim_time", LaunchConfiguration("use_sim_time")),
-            base_node,
-            manual_node,
+            its_interface_node,
+            manual_control_node,
         ]
 
     return LaunchDescription([
