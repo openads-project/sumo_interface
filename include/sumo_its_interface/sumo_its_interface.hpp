@@ -24,6 +24,8 @@
 #include <std_msgs/msg/string.hpp>
 #include <rosgraph_msgs/msg/clock.hpp>
 #include <perception_msgs/msg/ego_data.hpp>
+#include <perception_msgs/msg/object.hpp>
+#include <perception_msgs/msg/object_list.hpp>
 #include <perception_msgs_utils/object_access.hpp>
 
 #include <sumo_its_interface/utils.hpp>
@@ -147,9 +149,12 @@ class SumoItsInterface : public rclcpp::Node {
   /**
    * @brief Publishes the object list
    * @param rostime ROS time
-   */
+  */
   void publishObjectList(builtin_interfaces::msg::Time rostime);
   void publishGlobalObjectList(builtin_interfaces::msg::Time rostime);
+  perception_msgs::msg::Object createObjectFromVehicle(const std::string &id,
+                                                        const utils::TransformResult &transform,
+                                                        const builtin_interfaces::msg::Time &rostime) const;
 
   std::shared_ptr<tf2_ros::StaticTransformBroadcaster> tf_static_broadcaster_;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
@@ -176,6 +181,7 @@ class SumoItsInterface : public rclcpp::Node {
   rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_publisher_;
   rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr obj_publisher_;
   rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr global_obj_publisher_;
+  rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr target_frame_fov_obj_publisher_;
   rclcpp::Publisher<perception_msgs::msg::EgoData>::SharedPtr ego_data_pub_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr map_info_pub_;
 
@@ -212,6 +218,7 @@ class SumoItsInterface : public rclcpp::Node {
   double target_frame_origin_yaw_ = 0.0;
   int target_frame_utm_zone_ = 0;
   bool target_frame_utm_northp_ = true;
+  double target_frame_fov_radius_ = -1.0;  // <= 0.0 disables target-frame FoV publishing
 
   // TraCI server configuration
   bool enable_traci_server_ = false;

@@ -16,6 +16,7 @@ def generate_launch_description():
         DeclareLaunchArgument("ego_data_topic", default_value="~/ego_data", description="topic name for published ego data"),
         DeclareLaunchArgument("object_list_topic", default_value="~/object_list", description="topic name for published object list"),
         DeclareLaunchArgument("global_object_list_topic", default_value="~/global_object_list", description="topic name for published global object list"),
+        DeclareLaunchArgument("target_frame_fov_object_list_topic", default_value="~/target_frame_fov_object_list", description="topic name for published target-frame FoV object list"),
         DeclareLaunchArgument("controls_automated_topic", default_value="/control/ackermann_trajectory_control/controls", description="topic name for automated ego control commands"),
         DeclareLaunchArgument("controls_manual_topic", default_value="/sumo/manual_control/controls_manual", description="topic name for manual ego control commands"),
         DeclareLaunchArgument("manual_control_override_topic", default_value="/sumo/manual_control_override", description="topic name for manual control override"),
@@ -39,6 +40,7 @@ def generate_launch_description():
     remappings = [
         ("~/object_list", LaunchConfiguration("object_list_topic")),
         ("~/global_object_list", LaunchConfiguration("global_object_list_topic")),
+        ("~/target_frame_fov_object_list", LaunchConfiguration("target_frame_fov_object_list_topic")),
         ("~/ego_data", LaunchConfiguration("ego_data_topic")),
         ("~/controls_automated", LaunchConfiguration("controls_automated_topic")),
         ("~/controls_manual", LaunchConfiguration("controls_manual_topic")),
