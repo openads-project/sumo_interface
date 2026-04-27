@@ -50,6 +50,12 @@ bool boxesOverlap(const OrientedBox2D &lhs, const OrientedBox2D &rhs) {
            separatedOnAxis(rhs.lateral_axis));
 }
 
+int64_t makeInt64VehicleId(const std::string &vehicle_id) {
+  constexpr auto max_int64 = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+  const auto hash = static_cast<uint64_t>(std::hash<std::string>{}(vehicle_id));
+  return static_cast<int64_t>(hash & max_int64);
+}
+
 }  // namespace
 
 
@@ -703,7 +709,7 @@ perception_msgs::msg::Object SumoItsInterface::createObjectFromVehicle(
   obj.state.header.stamp = rostime;
   obj.state.header.frame_id = transform.frame_id;
   // lifetime ID & existence
-  obj.id = std::hash<std::string>{}(id);
+  obj.id = makeInt64VehicleId(id);
   obj.existence_probability = 1.0;
 
   perception_msgs::object_access::setLength(obj, libsumo::Vehicle::getLength(id));
@@ -763,7 +769,7 @@ void SumoItsInterface::publishEgoData(const builtin_interfaces::msg::Time & rost
 
   auto type = libsumo::Vehicle::getTypeID(ego_vehicle_id_);
   ego_msg.state.classifications.push_back(utils::classifySumoVehicleType(type));
-  ego_msg.vehicle_id = std::hash<std::string>{}(ego_vehicle_id_);
+  ego_msg.vehicle_id = makeInt64VehicleId(ego_vehicle_id_);
   ego_msg.length = libsumo::Vehicle::getLength(ego_vehicle_id_);
   ego_msg.width = libsumo::Vehicle::getWidth(ego_vehicle_id_);
   ego_msg.height = libsumo::Vehicle::getHeight(ego_vehicle_id_);
