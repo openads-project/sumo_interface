@@ -50,6 +50,12 @@ bool boxesOverlap(const OrientedBox2D &lhs, const OrientedBox2D &rhs) {
            separatedOnAxis(rhs.lateral_axis));
 }
 
+int64_t makeInt64VehicleId(const std::string &vehicle_id) {
+  constexpr auto max_int64 = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+  const auto hash = static_cast<uint64_t>(std::hash<std::string>{}(vehicle_id));
+  return static_cast<int64_t>(hash & max_int64);
+}
+
 }  // namespace
 
 
@@ -87,6 +93,8 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("target_frame_origin_yaw", target_frame_origin_yaw_, "target frame origin yaw in degrees", false);
   this->declareAndLoadParameter("target_frame_utm_zone", target_frame_utm_zone_, "target frame UTM zone", false);
   this->declareAndLoadParameter("target_frame_utm_northp", target_frame_utm_northp_, "target frame UTM north/south hemisphere", false);
+  this->declareAndLoadParameter("target_frame_fov_radius", target_frame_fov_radius_,
+                                "radius in meters for target-frame FoV object list publishing (<= 0 disables)", false);
 
   // Initialize ego control state
   automated_control_command_.speed = std::max(0.0, ego_spawn_speed_);
@@ -264,6 +272,9 @@ void SumoItsInterface::setup() {
   RCLCPP_INFO(this->get_logger(), "Publishing object-list to '%s'", obj_publisher_->get_topic_name());
   global_obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/global_object_list", 10);
   RCLCPP_INFO(this->get_logger(), "Publishing global object-list to '%s'", global_obj_publisher_->get_topic_name());
+  target_frame_fov_obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/target_frame_fov_object_list", 10);
+  RCLCPP_INFO(this->get_logger(), "Publishing target-frame FoV object-list to '%s'",
+              target_frame_fov_obj_publisher_->get_topic_name());
   rclcpp::QoS qos_latching = rclcpp::QoS(rclcpp::KeepLast(1));
   qos_latching.transient_local();
   qos_latching.reliable();
@@ -613,37 +624,7 @@ void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) 
     }
 
     list.header.frame_id = frame_id;
-
-    perception_msgs::msg::Object obj;
-
-    // initialize everything in obj.state, set model_id, clear history & preds
-    perception_msgs::object_access::initializeState(obj, perception_msgs::msg::ISCACTR::MODEL_ID);
-
-    // set header on state
-    obj.state.header.stamp = rostime;
-    obj.state.header.frame_id = transform.frame_id;
-    // lifetime ID & existence
-    obj.id = std::hash<std::string>{}(id);
-    obj.existence_probability = 1.0;
-
-    perception_msgs::object_access::setLength(obj, libsumo::Vehicle::getLength(id));
-    perception_msgs::object_access::setWidth(obj, libsumo::Vehicle::getWidth(id));
-    perception_msgs::object_access::setHeight(obj, libsumo::Vehicle::getHeight(id));
-    perception_msgs::object_access::setVelLon(obj, libsumo::Vehicle::getSpeed(id));
-    perception_msgs::object_access::setVelLat(obj, libsumo::Vehicle::getLateralSpeed(id));
-    // SUMO's getAcceleration returns the longitudinal acceleration. Lateral acceleration is not directly available.
-    perception_msgs::object_access::setAccLon(obj, libsumo::Vehicle::getAcceleration(id));
-    // Pitch only available in HEXAMOTION Format
-    // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
-    // perception_msgs::object_access::setPitch(obj, -libsumo::Vehicle::getSlope(id) * M_PI / 180.0);
-    perception_msgs::object_access::setX(obj, transform.x);
-    perception_msgs::object_access::setY(obj, transform.y);
-    perception_msgs::object_access::setYaw(obj, transform.yaw);
-
-    auto cls = utils::classifySumoVehicleType(libsumo::Vehicle::getTypeID(id));
-    obj.state.classifications.push_back(cls);
-
-    list.objects.push_back(obj);
+    list.objects.push_back(createObjectFromVehicle(id, transform, rostime));
   }
 
   initial_zone_ = utm_state.initial_zone;
@@ -665,6 +646,14 @@ void SumoItsInterface::publishGlobalObjectList(builtin_interfaces::msg::Time ros
   perception_msgs::msg::ObjectList list;
   list.header.stamp = rostime;
 
+  const bool publish_target_frame_fov =
+    target_frame_fov_obj_publisher_ && target_frame_config_.enabled && target_frame_fov_radius_ > 0.0;
+  perception_msgs::msg::ObjectList target_frame_fov_list;
+  if (publish_target_frame_fov) {
+    target_frame_fov_list.header.stamp = rostime;
+    target_frame_fov_list.header.frame_id = target_frame_config_.frame_id;
+  }
+
   utils::EgoFrameConfig ego_frame{};
   utils::UtmTrackingState utm_state{initial_zone_, initial_northp_};
   std::string frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "sumo_map";
@@ -685,33 +674,12 @@ void SumoItsInterface::publishGlobalObjectList(builtin_interfaces::msg::Time ros
 
     list.header.frame_id = transform.frame_id;
 
-    perception_msgs::msg::Object obj;
-    perception_msgs::object_access::initializeState(obj, perception_msgs::msg::ISCACTR::MODEL_ID);
-
-    obj.state.header.stamp = rostime;
-    obj.state.header.frame_id = transform.frame_id;
-    obj.id = std::hash<std::string>{}(id);
-    obj.existence_probability = 1.0;
-
-    perception_msgs::object_access::setLength(obj, libsumo::Vehicle::getLength(id));
-    perception_msgs::object_access::setWidth(obj, libsumo::Vehicle::getWidth(id));
-    perception_msgs::object_access::setHeight(obj, libsumo::Vehicle::getHeight(id));
-    perception_msgs::object_access::setVelLon(obj, libsumo::Vehicle::getSpeed(id));
-    perception_msgs::object_access::setVelLat(obj, libsumo::Vehicle::getLateralSpeed(id));
-    // SUMO's getAcceleration returns the longitudinal acceleration. Lateral acceleration is not directly available.
-    perception_msgs::object_access::setAccLon(obj, libsumo::Vehicle::getAcceleration(id));
-    // Pitch only available in HEXAMOTION Format
-    // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
-    // perception_msgs::object_access::setPitch(obj, -libsumo::Vehicle::getSlope(id) * M_PI / 180.0);
-    perception_msgs::object_access::setX(obj, transform.x);
-    perception_msgs::object_access::setY(obj, transform.y);
-    perception_msgs::object_access::setYaw(obj, transform.yaw);
-
-    auto cls = utils::classifySumoVehicleType(libsumo::Vehicle::getTypeID(id));
-    obj.state.classifications.push_back(cls);
-
     if (!list.header.frame_id.empty()) {
+      auto obj = createObjectFromVehicle(id, transform, rostime);
       list.objects.push_back(obj);
+      if (publish_target_frame_fov && std::hypot(transform.x, transform.y) <= target_frame_fov_radius_) {
+        target_frame_fov_list.objects.push_back(obj);
+      }
     }
   }
 
@@ -723,6 +691,45 @@ void SumoItsInterface::publishGlobalObjectList(builtin_interfaces::msg::Time ros
   }
 
   global_obj_publisher_->publish(list);
+  if (publish_target_frame_fov) {
+    target_frame_fov_obj_publisher_->publish(target_frame_fov_list);
+  }
+}
+
+perception_msgs::msg::Object SumoItsInterface::createObjectFromVehicle(
+    const std::string &id,
+    const utils::TransformResult &transform,
+    const builtin_interfaces::msg::Time &rostime) const {
+  perception_msgs::msg::Object obj;
+
+  // initialize everything in obj.state, set model_id, clear history & preds
+  perception_msgs::object_access::initializeState(obj, perception_msgs::msg::ISCACTR::MODEL_ID);
+
+  // set header on state
+  obj.state.header.stamp = rostime;
+  obj.state.header.frame_id = transform.frame_id;
+  // lifetime ID & existence
+  obj.id = makeInt64VehicleId(id);
+  obj.existence_probability = 1.0;
+
+  perception_msgs::object_access::setLength(obj, libsumo::Vehicle::getLength(id));
+  perception_msgs::object_access::setWidth(obj, libsumo::Vehicle::getWidth(id));
+  perception_msgs::object_access::setHeight(obj, libsumo::Vehicle::getHeight(id));
+  perception_msgs::object_access::setVelLon(obj, libsumo::Vehicle::getSpeed(id));
+  perception_msgs::object_access::setVelLat(obj, libsumo::Vehicle::getLateralSpeed(id));
+  // SUMO's getAcceleration returns the longitudinal acceleration. Lateral acceleration is not directly available.
+  perception_msgs::object_access::setAccLon(obj, libsumo::Vehicle::getAcceleration(id));
+  // Pitch only available in HEXAMOTION Format
+  // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
+  // perception_msgs::object_access::setPitch(obj, -libsumo::Vehicle::getSlope(id) * M_PI / 180.0);
+  perception_msgs::object_access::setX(obj, transform.x);
+  perception_msgs::object_access::setY(obj, transform.y);
+  perception_msgs::object_access::setYaw(obj, transform.yaw);
+
+  auto cls = utils::classifySumoVehicleType(libsumo::Vehicle::getTypeID(id));
+  obj.state.classifications.push_back(cls);
+
+  return obj;
 }
 
 
@@ -762,7 +769,7 @@ void SumoItsInterface::publishEgoData(const builtin_interfaces::msg::Time & rost
 
   auto type = libsumo::Vehicle::getTypeID(ego_vehicle_id_);
   ego_msg.state.classifications.push_back(utils::classifySumoVehicleType(type));
-  ego_msg.vehicle_id = std::hash<std::string>{}(ego_vehicle_id_);
+  ego_msg.vehicle_id = makeInt64VehicleId(ego_vehicle_id_);
   ego_msg.length = libsumo::Vehicle::getLength(ego_vehicle_id_);
   ego_msg.width = libsumo::Vehicle::getWidth(ego_vehicle_id_);
   ego_msg.height = libsumo::Vehicle::getHeight(ego_vehicle_id_);
