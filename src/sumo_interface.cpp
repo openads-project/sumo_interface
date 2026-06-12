@@ -1,9 +1,9 @@
-#include <sumo_its_interface/sumo_its_interface.hpp>
+#include <sumo_interface/sumo_interface.hpp>
 
-namespace utils = sumo_its_interface::utils;
+namespace utils = sumo_interface::utils;
 
 
-namespace sumo_its_interface {
+namespace sumo_interface {
 
 namespace {
 
@@ -59,7 +59,7 @@ int64_t makeInt64VehicleId(const std::string &vehicle_id) {
 }  // namespace
 
 
-SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
+SumoInterface::SumoInterface() : Node("sumo_interface") {
   // Simulation parameters
   this->declareAndLoadParameter("headless_mode", headless_mode_, "run SUMO in headless mode (without GUI)", false);
   this->declareAndLoadParameter("start_on_launch", sumo_start_on_launch_, "start SUMO immediately when GUI is used (adds --start)", false);
@@ -109,13 +109,13 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->setup();
 }
 
-SumoItsInterface::~SumoItsInterface() {
+SumoInterface::~SumoInterface() {
   libsumo::Simulation::close();
   RCLCPP_INFO(this->get_logger(), "SUMO simulation closed");
 }
 
 template <typename T>
-void SumoItsInterface::declareAndLoadParameter(const std::string& name,
+void SumoInterface::declareAndLoadParameter(const std::string& name,
                                                          T& param,
                                                          const std::string& description,
                                                          const bool add_to_auto_reconfigurable_params,
@@ -190,7 +190,7 @@ void SumoItsInterface::declareAndLoadParameter(const std::string& name,
   }
 }
 
-rcl_interfaces::msg::SetParametersResult SumoItsInterface::parametersCallback(const std::vector<rclcpp::Parameter>& parameters) {
+rcl_interfaces::msg::SetParametersResult SumoInterface::parametersCallback(const std::vector<rclcpp::Parameter>& parameters) {
 
   for (const auto& param : parameters) {
     for (auto& auto_reconfigurable_param : auto_reconfigurable_params_) {
@@ -209,7 +209,7 @@ rcl_interfaces::msg::SetParametersResult SumoItsInterface::parametersCallback(co
 }
 
 
-void SumoItsInterface::setup() {
+void SumoInterface::setup() {
   // Validate parameters
   if (sim_step_ <= 0.0 || rt_factor_ <= 0.0) {
     RCLCPP_FATAL(get_logger(), "Invalid simulation parameters: step=%f, rt_factor=%f, both need to be >= 0.0", sim_step_, rt_factor_);
@@ -217,7 +217,7 @@ void SumoItsInterface::setup() {
   }
 
   // Initialize SUMO
-  RCLCPP_INFO(this->get_logger(), "SUMO ITS interface node started");
+  RCLCPP_INFO(this->get_logger(), "SUMO interface node started");
   const std::string sumo_command = headless_mode_ ? "sumo" : "sumo-gui";
 
   std::vector<std::string> cmd = {sumo_command, "-c", "/sumo-config/" + map_ + ".sumocfg", "--no-step-log", "--step-length", std::to_string(sim_step_)};
@@ -267,7 +267,7 @@ void SumoItsInterface::setup() {
   RCLCPP_INFO(this->get_logger(), "Started: %s", result.second.c_str());
 
   // Callback for dynamic parameter configuration
-  parameters_callback_ = this->add_on_set_parameters_callback(std::bind(&SumoItsInterface::parametersCallback, this, std::placeholders::_1));
+  parameters_callback_ = this->add_on_set_parameters_callback(std::bind(&SumoInterface::parametersCallback, this, std::placeholders::_1));
 
   // Publisher for publishing outgoing messages
   clock_publisher_ = this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 10);
@@ -287,7 +287,7 @@ void SumoItsInterface::setup() {
   publishMapInfo();
 
   // Timer for repeatedly invoking a callback
-  sim_timer_ = this->create_wall_timer(std::chrono::duration<double>(sim_step_ / rt_factor_), std::bind(&SumoItsInterface::simCallback, this));
+  sim_timer_ = this->create_wall_timer(std::chrono::duration<double>(sim_step_ / rt_factor_), std::bind(&SumoInterface::simCallback, this));
 
   if (!utils::loadSumoMapOrigin("/sumo-config/" + map_ + ".sumocfg", sumo_map_origin_, this->get_logger())) {
     RCLCPP_WARN(this->get_logger(), "Falling back to SUMO (0,0) for sumo_map origin");
@@ -312,13 +312,13 @@ void SumoItsInterface::setup() {
     RCLCPP_INFO(this->get_logger(), "Publishing ego data to '%s'", ego_data_pub_->get_topic_name());
     automated_control_sub_ = this->create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
       "~/controls_automated", 10,
-      std::bind(&SumoItsInterface::handleAutomatedControl, this, std::placeholders::_1));
+      std::bind(&SumoInterface::handleAutomatedControl, this, std::placeholders::_1));
     manual_control_sub_ = this->create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
       "~/controls_manual", 10,
-      std::bind(&SumoItsInterface::handleManualControl, this, std::placeholders::_1));
+      std::bind(&SumoInterface::handleManualControl, this, std::placeholders::_1));
     manual_control_override_sub_ = this->create_subscription<std_msgs::msg::Bool>(
       "~/manual_control_override", 10,
-      std::bind(&SumoItsInterface::handleManualControlOverride, this, std::placeholders::_1));
+      std::bind(&SumoInterface::handleManualControlOverride, this, std::placeholders::_1));
     RCLCPP_INFO(this->get_logger(), "Subscribed to automated control topic: '%s'", automated_control_sub_->get_topic_name());
     RCLCPP_INFO(this->get_logger(), "Subscribed to manual control topic: '%s'", manual_control_sub_->get_topic_name());
     RCLCPP_INFO(this->get_logger(), "Subscribed to manual control override topic: '%s'", manual_control_override_sub_->get_topic_name());
@@ -326,22 +326,21 @@ void SumoItsInterface::setup() {
   }
 }
 
-void SumoItsInterface::publishMapInfo() {
-  const std::string map_name = map_;
+void SumoInterface::publishMapInfo() {
   std_msgs::msg::String msg;
-  msg.data = map_name;
+  msg.data = map_;
   map_info_pub_->publish(msg);
-  RCLCPP_INFO(this->get_logger(), "Published map info: '%s'", map_name.c_str());
+  RCLCPP_INFO(this->get_logger(), "Published map info: '%s'", map_.c_str());
 }
 
-void SumoItsInterface::publishMapTransform() {
+void SumoInterface::publishMapTransform() {
   auto t = utils::computeSumoMapTransform(this->now(), sumo_map_origin_);
   tf_static_broadcaster_->sendTransform(t);
   RCLCPP_INFO(this->get_logger(), "Published static transform from %s to sumo_map", t.header.frame_id.c_str());
 
 }
 
-void SumoItsInterface::simCallback() {
+void SumoInterface::simCallback() {
   // Generate and publish clock message
   double sim_time = libsumo::Simulation::getTime();
   RCLCPP_DEBUG(this->get_logger(), "SUMO simulation time: %f", sim_time);
@@ -361,7 +360,7 @@ void SumoItsInterface::simCallback() {
 }
 
 
-void SumoItsInterface::initEgoVehicle() {
+void SumoInterface::initEgoVehicle() {
   if (!enable_ego_vehicle_ || ego_spawned_) return;
 
   const auto pose = utils::parseEgoSpawnPose(ego_spawn_pose_, this->get_logger());
@@ -426,7 +425,7 @@ void SumoItsInterface::initEgoVehicle() {
 }
 
 
-void SumoItsInterface::updateControlCommand(EgoControlCommand &command,
+void SumoInterface::updateControlCommand(EgoControlCommand &command,
                                             const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg,
                                             const char *source_name) {
   command.speed = msg->drive.speed;
@@ -446,7 +445,7 @@ void SumoItsInterface::updateControlCommand(EgoControlCommand &command,
                        command.steering);
 }
 
-void SumoItsInterface::handleAutomatedControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg) {
+void SumoInterface::handleAutomatedControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg) {
   if (!enable_ego_vehicle_) return;
 
   if (!ego_spawned_) {
@@ -459,7 +458,7 @@ void SumoItsInterface::handleAutomatedControl(const ackermann_msgs::msg::Ackerma
   updateControlCommand(automated_control_command_, msg, "Automated");
 }
 
-void SumoItsInterface::handleManualControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg) {
+void SumoInterface::handleManualControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg) {
   if (!enable_ego_vehicle_) return;
 
   if (!ego_spawned_) {
@@ -472,7 +471,7 @@ void SumoItsInterface::handleManualControl(const ackermann_msgs::msg::AckermannD
   updateControlCommand(manual_control_command_, msg, "Manual");
 }
 
-void SumoItsInterface::handleManualControlOverride(const std_msgs::msg::Bool::SharedPtr msg) {
+void SumoInterface::handleManualControlOverride(const std_msgs::msg::Bool::SharedPtr msg) {
   if (!enable_ego_vehicle_) return;
 
   bool changed = false;
@@ -491,7 +490,7 @@ void SumoItsInterface::handleManualControlOverride(const std_msgs::msg::Bool::Sh
 }
 
 
-void SumoItsInterface::applyEgoControl() {
+void SumoInterface::applyEgoControl() {
   if (!enable_ego_vehicle_ || !ego_spawned_) return;
 
   // Ensure context subscription
@@ -590,7 +589,7 @@ void SumoItsInterface::applyEgoControl() {
 }
 
 
-void SumoItsInterface::publishObjectLists(builtin_interfaces::msg::Time rostime) {
+void SumoInterface::publishObjectLists(builtin_interfaces::msg::Time rostime) {
   const bool ego_available = enable_ego_vehicle_ && ego_spawned_ && ego_pose_initialized_;
 
   // Local object list setup
@@ -674,7 +673,7 @@ void SumoItsInterface::publishObjectLists(builtin_interfaces::msg::Time rostime)
   publishEgoData(rostime);
 }
 
-perception_msgs::msg::Object SumoItsInterface::createObjectFromVehicle(
+perception_msgs::msg::Object SumoInterface::createObjectFromVehicle(
     const std::string &id,
     const utils::TransformResult &transform,
     const builtin_interfaces::msg::Time &rostime) const {
@@ -711,7 +710,7 @@ perception_msgs::msg::Object SumoItsInterface::createObjectFromVehicle(
 }
 
 
-void SumoItsInterface::publishEgoData(const builtin_interfaces::msg::Time & rostime) {
+void SumoInterface::publishEgoData(const builtin_interfaces::msg::Time & rostime) {
   if (!enable_ego_vehicle_ || !ego_spawned_ || !ego_data_pub_) {
     return;
   }
@@ -760,7 +759,7 @@ void SumoItsInterface::publishEgoData(const builtin_interfaces::msg::Time & rost
   tf_broadcaster_->sendTransform(t);
 }
 
-bool SumoItsInterface::wouldCollide(double x, double y, double yaw) const {
+bool SumoInterface::wouldCollide(double x, double y, double yaw) const {
   try {
     // Use oriented bounding boxes so nearby traffic in adjacent/opposing lanes does not trigger false stops.
     const double ego_length = libsumo::Vehicle::getLength(ego_vehicle_id_);
@@ -803,12 +802,12 @@ bool SumoItsInterface::wouldCollide(double x, double y, double yaw) const {
   return false;
 }
 
-}  // namespace sumo_its_interface
+}  // namespace sumo_interface
 
 int main(int argc, char *argv[]) {
 
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<sumo_its_interface::SumoItsInterface>());
+  rclcpp::spin(std::make_shared<sumo_interface::SumoInterface>());
   rclcpp::shutdown();
 
   return 0;

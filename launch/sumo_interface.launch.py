@@ -25,11 +25,11 @@ def generate_launch_description():
 
     args = [
         DeclareLaunchArgument("namespace", default_value="", description="node namespace"),
-        DeclareLaunchArgument("name", default_value="its_interface", description="node name"),
-        DeclareLaunchArgument("params", default_value=os.path.join(get_package_share_directory("sumo_its_interface"), "config", "params.yml"), description="path to parameter file"),
+        DeclareLaunchArgument("name", default_value="sumo_interface", description="node name"),
+        DeclareLaunchArgument("params", default_value=os.path.join(get_package_share_directory("sumo_interface"), "config", "params.yml"), description="path to parameter file"),
         DeclareLaunchArgument("manual_control_enabled", default_value="false", description="enable SUMO manual control GUI"),
         DeclareLaunchArgument("manual_control_name", default_value="manual_control", description="manual control node name"),
-        DeclareLaunchArgument("manual_control_params", default_value=os.path.join(get_package_share_directory("sumo_its_interface"), "config", "params_manual_control.yml"), description="path to manual control parameter file"),
+        DeclareLaunchArgument("manual_control_params", default_value=os.path.join(get_package_share_directory("sumo_interface"), "config", "params_manual_control.yml"), description="path to manual control parameter file"),
         DeclareLaunchArgument("log_level", default_value="info", description="ROS logging level (debug, info, warn, error, fatal)"),
         DeclareLaunchArgument("use_sim_time", default_value="true", description="use simulation clock"),
         DeclareLaunchArgument("map", default_value="campus", description="SUMO map name (e.g. 'campus')"),
@@ -50,8 +50,8 @@ def generate_launch_description():
 
     nodes = [
         Node(
-            package="sumo_its_interface",
-            executable="sumo_its_interface",
+            package="sumo_interface",
+            executable="sumo_interface",
             namespace=LaunchConfiguration("namespace"),
             name=LaunchConfiguration("name"),
             parameters=[LaunchConfiguration("params")],
@@ -62,7 +62,7 @@ def generate_launch_description():
         ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(
-                get_package_share_directory("sumo_its_interface"),
+                get_package_share_directory("sumo_interface"),
                 "launch",
                 "sumo_manual_control.launch.py",
             )),

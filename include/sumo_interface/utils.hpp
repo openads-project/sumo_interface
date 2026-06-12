@@ -25,7 +25,7 @@
 
 #include <tinyxml2.h>
 
-namespace sumo_its_interface::utils {
+namespace sumo_interface::utils {
 
 /// Helper conversion between SUMO and standard conventions.
 double sumoAngleToYaw(double sumo_angle_deg);
@@ -144,4 +144,4 @@ bool addEgoVehicleWithRoute(const std::string &vehicle_id, const std::string &ve
 /// Applies an RGBA color (3 or 4 int64 values clamped to [0,255]) to a SUMO vehicle.
 void setVehicleColor(const std::string &vehicle_id, const std::vector<int64_t> &color, const rclcpp::Logger &logger);
 
-}  // namespace sumo_its_interface::utils
+}  // namespace sumo_interface::utils

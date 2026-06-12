@@ -28,7 +28,7 @@
 #include <perception_msgs/msg/object_list.hpp>
 #include <perception_msgs_utils/object_access.hpp>
 
-#include <sumo_its_interface/utils.hpp>
+#include <sumo_interface/utils.hpp>
 
 #include <GeographicLib/UTMUPS.hpp>
 #include <tf2_ros/static_transform_broadcaster.h>
@@ -36,7 +36,7 @@
 #include <geometry_msgs/msg/transform_stamped.hpp>
 
 
-namespace sumo_its_interface {
+namespace sumo_interface {
 
 template <typename C> struct is_vector : std::false_type {};    
 template <typename T,typename A> struct is_vector< std::vector<T,A> > : std::true_type {};    
@@ -47,14 +47,14 @@ constexpr int THROTTLE_INTERVAL_MS = 2000;
 constexpr double EGO_STANDSTILL_THRESHOLD = 0.05;  // m/s threshold for standstill detection
 
 /**
- * @brief SumoItsInterface class
+ * @brief SumoInterface class
  */
-class SumoItsInterface : public rclcpp::Node {
+class SumoInterface : public rclcpp::Node {
 
  public:
 
-  SumoItsInterface();
-   ~SumoItsInterface();
+  SumoInterface();
+   ~SumoInterface();
 
  private:
 

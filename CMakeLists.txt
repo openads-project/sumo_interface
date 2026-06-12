@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.8)
-project(sumo_its_interface)
+project(sumo_interface)
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
@@ -23,10 +23,10 @@ find_package(tinyxml2 REQUIRED)
 find_package(SDL2 REQUIRED)
 find_package(SDL2_ttf REQUIRED)
 
-set(TARGET_NAME sumo_its_interface)
+set(TARGET_NAME sumo_interface)
 
 add_executable(${TARGET_NAME}
-  src/sumo_its_interface.cpp
+  src/sumo_interface.cpp
   src/utils.cpp
 )
 
