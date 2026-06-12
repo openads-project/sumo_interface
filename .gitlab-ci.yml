@@ -6,4 +6,4 @@ variables:
   RMW_IMPLEMENTATION: rmw_zenoh_cpp
   TARGET: dev,run
   BASE_IMAGE: rwthika/ros2:jazzy
-  COMMAND: ros2 launch sumo_its_interface sumo_its_interface.launch.py
+  COMMAND: ros2 launch sumo_interface sumo_interface.launch.py

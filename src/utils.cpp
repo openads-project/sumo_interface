@@ -1,6 +1,6 @@
-#include <sumo_its_interface/utils.hpp>
+#include <sumo_interface/utils.hpp>
 
-namespace sumo_its_interface::utils {
+namespace sumo_interface::utils {
 
 double sumoAngleToYaw(double sumo_angle_deg) {
   return (90.0 - sumo_angle_deg) * M_PI / 180.0;
@@ -165,44 +165,24 @@ TransformResult transformToFrame(double sumo_x,
   // A target frame is configured: UTM conversion required.
   const auto utm = toUTM(sumo_x, sumo_y, map_origin);
 
-  if (target_config.enabled) {
-    if (utm.zone != target_config.utm_zone || utm.northp != target_config.utm_northp) {
-      RCLCPP_ERROR_STREAM(logger,
-        "Vehicle '" << object_id << "' UTM zone mismatch: "
-                     << utm.zone << (utm.northp ? "N" : "S") << " vs "
-                     << target_config.utm_zone << (target_config.utm_northp ? "N" : "S"));
-      return result;
-    }
-
-    const tf2::Transform target_in_world = make2DTransform(
-      target_config.origin_utm_x, target_config.origin_utm_y, target_config.yaw_offset_rad);
-    const tf2::Transform object_in_world = make2DTransform(utm.x, utm.y, angle_rad);
-    const tf2::Transform object_in_target = target_in_world.inverseTimes(object_in_world);
-
-    const tf2::Vector3 &origin = object_in_target.getOrigin();
-    result.x = origin.x();
-    result.y = origin.y();
-    result.yaw = wrapToPi(tf2::getYaw(object_in_target.getRotation()));
-    frame_id = target_config.frame_id;
-    result.frame_id = frame_id;
-    result.success = true;
+  if (utm.zone != target_config.utm_zone || utm.northp != target_config.utm_northp) {
+    RCLCPP_ERROR_STREAM(logger,
+      "Vehicle '" << object_id << "' UTM zone mismatch: "
+                   << utm.zone << (utm.northp ? "N" : "S") << " vs "
+                   << target_config.utm_zone << (target_config.utm_northp ? "N" : "S"));
     return result;
   }
 
-  if (utm_state.initial_zone != -1) {
-    if (utm.zone != utm_state.initial_zone || utm.northp != utm_state.initial_northp) {
-      RCLCPP_ERROR_STREAM(logger,
-        "Vehicle '" << object_id << "' crossed UTM zone boundary");
-    }
-  } else {
-    // guard in case initial state was not set previously
-    utm_state.initial_zone = utm.zone;
-    utm_state.initial_northp = utm.northp;
-  }
+  const tf2::Transform target_in_world = make2DTransform(
+    target_config.origin_utm_x, target_config.origin_utm_y, target_config.yaw_offset_rad);
+  const tf2::Transform object_in_world = make2DTransform(utm.x, utm.y, angle_rad);
+  const tf2::Transform object_in_target = target_in_world.inverseTimes(object_in_world);
 
-  result.x = utm.x;
-  result.y = utm.y;
-  result.yaw = angle_rad;
+  const tf2::Vector3 &origin = object_in_target.getOrigin();
+  result.x = origin.x();
+  result.y = origin.y();
+  result.yaw = wrapToPi(tf2::getYaw(object_in_target.getRotation()));
+  frame_id = target_config.frame_id;
   result.frame_id = frame_id;
   result.success = true;
   return result;
@@ -496,4 +476,4 @@ void setVehicleColor(const std::string &vehicle_id, const std::vector<int64_t> &
   RCLCPP_INFO(logger, "Set ego vehicle color to RGBA(%d, %d, %d, %d)", r, g, b, a);
 }
 
-}  // namespace sumo_its_interface::utils
+}  // namespace sumo_interface::utils

@@ -28,7 +28,7 @@
 #include <perception_msgs/msg/object_list.hpp>
 #include <perception_msgs_utils/object_access.hpp>
 
-#include <sumo_its_interface/utils.hpp>
+#include <sumo_interface/utils.hpp>
 
 #include <GeographicLib/UTMUPS.hpp>
 #include <tf2_ros/static_transform_broadcaster.h>
@@ -36,7 +36,7 @@
 #include <geometry_msgs/msg/transform_stamped.hpp>
 
 
-namespace sumo_its_interface {
+namespace sumo_interface {
 
 template <typename C> struct is_vector : std::false_type {};    
 template <typename T,typename A> struct is_vector< std::vector<T,A> > : std::true_type {};    
@@ -47,14 +47,14 @@ constexpr int THROTTLE_INTERVAL_MS = 2000;
 constexpr double EGO_STANDSTILL_THRESHOLD = 0.05;  // m/s threshold for standstill detection
 
 /**
- * @brief SumoItsInterface class
+ * @brief SumoInterface class
  */
-class SumoItsInterface : public rclcpp::Node {
+class SumoInterface : public rclcpp::Node {
 
  public:
 
-  SumoItsInterface();
-   ~SumoItsInterface();
+  SumoInterface();
+   ~SumoInterface();
 
  private:
 
@@ -150,8 +150,7 @@ class SumoItsInterface : public rclcpp::Node {
    * @brief Publishes the object list
    * @param rostime ROS time
   */
-  void publishObjectList(builtin_interfaces::msg::Time rostime);
-  void publishGlobalObjectList(builtin_interfaces::msg::Time rostime);
+  void publishObjectLists(builtin_interfaces::msg::Time rostime);
   perception_msgs::msg::Object createObjectFromVehicle(const std::string &id,
                                                         const utils::TransformResult &transform,
                                                         const builtin_interfaces::msg::Time &rostime) const;
@@ -210,6 +209,7 @@ class SumoItsInterface : public rclcpp::Node {
   double obj_freq_ = 1.0;
   std::string map_ = "campus";
   double sumo_time_to_teleport_ = -1.0;  // -1 disables SUMO jam teleportation
+  double sumo_rerouting_period_ = 0.0;  // 0 = reroute at departure only; >0 = period in seconds
 
   // Target frame configuration
   std::string target_frame_id_ = "";

@@ -1,15 +1,15 @@
 services:
 
-  sumo-its-interface:
+  sumo-interface:
     environment:
       - DISPLAY=${DISPLAY_X11_DOCKER:-${DISPLAY:-""}}
       - XAUTHORITY${XAUTHORITY_DOCKER:+=/.Xauthority}
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix
       - ${XAUTHORITY_DOCKER:-/dev/null:/dev/null}${XAUTHORITY_DOCKER:+:/.Xauthority:ro}
-      - ./:/docker-ros/ws/install/src/target/sumo_its_interface/
-      - ./config/params.yml:/docker-ros/ws/install/sumo_its_interface/share/sumo_its_interface/config/params.yml
-    image: gitlab.ika.rwth-aachen.de:5050/fb-fi/simulation/sumo/sumo_its_interface:latest
-    command: ros2 launch sumo_its_interface sumo_its_interface.launch.py
+      - ./:/docker-ros/ws/install/src/target/sumo_interface/
+      - ./config/params.yml:/docker-ros/ws/install/sumo_interface/share/sumo_interface/config/params.yml
+    image: gitlab.ika.rwth-aachen.de:5050/fb-fi/simulation/sumo/sumo_interface:latest
+    command: ros2 launch sumo_interface sumo_interface.launch.py
     ports:
       - 8813:8813
