@@ -69,6 +69,8 @@ SumoItsInterface::SumoItsInterface() : Node("sumo_its_interface") {
   this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list", false);
   this->declareAndLoadParameter("sumo_time_to_teleport", sumo_time_to_teleport_,
                                 "SUMO time-to-teleport in seconds (-1 disables jam teleportation)", false);
+  this->declareAndLoadParameter("sumo_rerouting_period", sumo_rerouting_period_,
+                                "SUMO device.rerouting.period in seconds (0 = at departure only, disables the cyclic rerouting)", false);
 
   // TraCI server parameters
   this->declareAndLoadParameter("enable_traci_server", enable_traci_server_, "enable the embedded TraCI server for remote clients", false);
@@ -221,6 +223,8 @@ void SumoItsInterface::setup() {
   std::vector<std::string> cmd = {sumo_command, "-c", "/sumo-config/" + map_ + ".sumocfg", "--no-step-log", "--step-length", std::to_string(sim_step_)};
   cmd.emplace_back("--time-to-teleport");
   cmd.emplace_back(std::to_string(sumo_time_to_teleport_));
+  cmd.emplace_back("--device.rerouting.period");
+  cmd.emplace_back(std::to_string(sumo_rerouting_period_));
 
   if (!headless_mode_ && sumo_start_on_launch_) {
     cmd.emplace_back("--start");
@@ -348,8 +352,7 @@ void SumoItsInterface::simCallback() {
   
   // Publish object list at specified frequency
   if((obj_freq_ > 0 && (std::fabs(std::remainder(sim_time, (1.0 / obj_freq_))) <= PUBLISH_FREQ_EPSILON)) || sim_time == 0.0) {
-    publishObjectList(clock_msg.clock);
-    publishGlobalObjectList(clock_msg.clock);
+    publishObjectLists(clock_msg.clock);
   }
 
   // Apply ego control and step simulation
@@ -587,64 +590,22 @@ void SumoItsInterface::applyEgoControl() {
 }
 
 
-void SumoItsInterface::publishObjectList(builtin_interfaces::msg::Time rostime) {
-  perception_msgs::msg::ObjectList list;
-  list.header.stamp = rostime;
+void SumoItsInterface::publishObjectLists(builtin_interfaces::msg::Time rostime) {
+  const bool ego_available = enable_ego_vehicle_ && ego_spawned_ && ego_pose_initialized_;
 
-  bool ego_available = enable_ego_vehicle_ && ego_spawned_ && ego_pose_initialized_;
+  // Local object list setup
+  perception_msgs::msg::ObjectList obj_list;
+  obj_list.header.stamp = rostime;
+  const utils::EgoFrameConfig ego_center_config{ego_available, ego_pose_x_, ego_pose_y_, ego_pose_yaw_};
+  std::string obj_frame_id = target_frame_config_.enabled
+                               ? target_frame_config_.frame_id
+                               : (ego_available ? "ego_vehicle" : "sumo_map");
 
-  utils::EgoFrameConfig ego_center_config{ego_available, ego_pose_x_, ego_pose_y_, ego_pose_yaw_};
-
-  utils::UtmTrackingState utm_state{initial_zone_, initial_northp_};
-
-  std::string frame_id = target_frame_config_.enabled
-                           ? target_frame_config_.frame_id
-                           : (ego_available ? "ego_vehicle" : "sumo_map");
-
-  auto vehicles = libsumo::Vehicle::getIDList();
-
-  for (const auto &id : vehicles) {
-    if (ego_available && id == ego_vehicle_id_) {
-      continue;
-    }
-
-    const auto pos = libsumo::Vehicle::getPosition(id);
-    const double angle_rad = utils::sumoAngleToYaw(libsumo::Vehicle::getAngle(id));
-
-    if (!utils::withinRadius(ego_center_config, pos.x, pos.y, ego_radius_)) {
-      continue;
-    }
-
-    const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_center_config, target_frame_config_, sumo_map_origin_, frame_id,
-                            utm_state, this->get_logger(), id);
-
-    if (!transform.success) {
-      RCLCPP_WARN(this->get_logger(), "Failed to transform object '%s' to target frame", id.c_str());
-      continue;
-    }
-
-    list.header.frame_id = frame_id;
-    list.objects.push_back(createObjectFromVehicle(id, transform, rostime));
-  }
-
-  initial_zone_ = utm_state.initial_zone;
-  initial_northp_ = utm_state.initial_northp;
-
-  if (list.header.frame_id.empty()) {
-    list.header.frame_id = frame_id;
-  }
-
-  obj_publisher_->publish(list);
-  publishEgoData(rostime);
-}
-
-void SumoItsInterface::publishGlobalObjectList(builtin_interfaces::msg::Time rostime) {
-  if (!global_obj_publisher_) {
-    return;
-  }
-
-  perception_msgs::msg::ObjectList list;
-  list.header.stamp = rostime;
+  // --- Global object list setup ---
+  perception_msgs::msg::ObjectList global_list;
+  global_list.header.stamp = rostime;
+  const utils::EgoFrameConfig no_ego_frame{};
+  std::string global_frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "sumo_map";
 
   const bool publish_target_frame_fov =
     target_frame_fov_obj_publisher_ && target_frame_config_.enabled && target_frame_fov_radius_ > 0.0;
@@ -654,31 +615,45 @@ void SumoItsInterface::publishGlobalObjectList(builtin_interfaces::msg::Time ros
     target_frame_fov_list.header.frame_id = target_frame_config_.frame_id;
   }
 
-  utils::EgoFrameConfig ego_frame{};
   utils::UtmTrackingState utm_state{initial_zone_, initial_northp_};
-  std::string frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "sumo_map";
-
-  auto vehicles = libsumo::Vehicle::getIDList();
+  const auto vehicles = libsumo::Vehicle::getIDList();
 
   for (const auto &id : vehicles) {
     const auto pos = libsumo::Vehicle::getPosition(id);
     const double angle_rad = utils::sumoAngleToYaw(libsumo::Vehicle::getAngle(id));
 
-    const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_frame, target_frame_config_, sumo_map_origin_, frame_id,
-                             utm_state, this->get_logger(), id);
-
-    if (!transform.success) {
-      RCLCPP_WARN(this->get_logger(), "Failed to transform object '%s' to target frame for global list", id.c_str());
-      continue;
+    // Global list: all vehicles, no ego-relative transform
+    {
+      const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, no_ego_frame,
+                                                      target_frame_config_, sumo_map_origin_,
+                                                      global_frame_id, utm_state,
+                                                      this->get_logger(), id);
+      if (!transform.success) {
+        RCLCPP_WARN(this->get_logger(), "Failed to transform object '%s' to target frame for global list", id.c_str());
+      } else {
+        global_list.header.frame_id = transform.frame_id;
+        auto obj = createObjectFromVehicle(id, transform, rostime);
+        global_list.objects.push_back(obj);
+        if (publish_target_frame_fov && std::hypot(transform.x, transform.y) <= target_frame_fov_radius_) {
+          target_frame_fov_list.objects.push_back(obj);
+        }
+      }
     }
 
-    list.header.frame_id = transform.frame_id;
+    // Local list: non-ego vehicles within radius, in ego/target frame
+    if (ego_available && id == ego_vehicle_id_) continue;
+    if (!utils::withinRadius(ego_center_config, pos.x, pos.y, ego_radius_)) continue;
 
-    if (!list.header.frame_id.empty()) {
-      auto obj = createObjectFromVehicle(id, transform, rostime);
-      list.objects.push_back(obj);
-      if (publish_target_frame_fov && std::hypot(transform.x, transform.y) <= target_frame_fov_radius_) {
-        target_frame_fov_list.objects.push_back(obj);
+    {
+      const auto transform = utils::transformToFrame(pos.x, pos.y, angle_rad, ego_center_config,
+                                                      target_frame_config_, sumo_map_origin_,
+                                                      obj_frame_id, utm_state,
+                                                      this->get_logger(), id);
+      if (!transform.success) {
+        RCLCPP_WARN(this->get_logger(), "Failed to transform object '%s' to target frame", id.c_str());
+      } else {
+        obj_list.header.frame_id = obj_frame_id;
+        obj_list.objects.push_back(createObjectFromVehicle(id, transform, rostime));
       }
     }
   }
@@ -686,14 +661,17 @@ void SumoItsInterface::publishGlobalObjectList(builtin_interfaces::msg::Time ros
   initial_zone_ = utm_state.initial_zone;
   initial_northp_ = utm_state.initial_northp;
 
-  if (list.header.frame_id.empty()) {
-    list.header.frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "sumo_map";
+  if (obj_list.header.frame_id.empty()) obj_list.header.frame_id = obj_frame_id;
+  if (global_list.header.frame_id.empty()) {
+    global_list.header.frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "sumo_map";
   }
 
-  global_obj_publisher_->publish(list);
+  obj_publisher_->publish(obj_list);
+  global_obj_publisher_->publish(global_list);
   if (publish_target_frame_fov) {
     target_frame_fov_obj_publisher_->publish(target_frame_fov_list);
   }
+  publishEgoData(rostime);
 }
 
 perception_msgs::msg::Object SumoItsInterface::createObjectFromVehicle(

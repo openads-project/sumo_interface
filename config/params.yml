@@ -1,13 +1,15 @@
 /**/*:
   ros__parameters:
-    # Simulation settings
+    # General simulation settings
     headless_mode: false
     realtime_factor: 1.0
     sim_step: 0.01
     enable_traci_server: false
     traci_server_port: 8813
     traci_server_num_clients: 0
+    # Traffic behavior
     sumo_time_to_teleport: -1.0  # -1 disables automatic jam teleportation
+    sumo_rerouting_period: 0.0   # 0 = reroute only at vehicle departure (prevents cyclic batch rerouting)
 
     # Simulation map configuration
     map: campus
