@@ -310,6 +310,8 @@ void SumoInterface::setup() {
   if (enable_ego_vehicle_) {
     ego_data_pub_ = this->create_publisher<perception_msgs::msg::EgoData>("~/ego_data", 10);
     RCLCPP_INFO(this->get_logger(), "Publishing ego data to '%s'", ego_data_pub_->get_topic_name());
+    gnss_pub_ = this->create_publisher<sensor_msgs::msg::NavSatFix>("~/gnss", 10);
+    RCLCPP_INFO(this->get_logger(), "Publishing GNSS fix to '%s'", gnss_pub_->get_topic_name());
     automated_control_sub_ = this->create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
       "~/controls_automated", 10,
       std::bind(&SumoInterface::handleAutomatedControl, this, std::placeholders::_1));
@@ -753,6 +755,20 @@ void SumoInterface::publishEgoData(const builtin_interfaces::msg::Time & rostime
 
 
   ego_data_pub_->publish(ego_msg);
+
+  // Publish sensor_msgs/NavSatFix
+  if (gnss_pub_) {
+    const auto geo_pos = libsumo::Simulation::convertGeo(ego_pose_x_, ego_pose_y_);
+    sensor_msgs::msg::NavSatFix gnss_msg;
+    gnss_msg.header.stamp = rostime;
+    gnss_msg.header.frame_id = "ego_vehicle";
+    gnss_msg.latitude = geo_pos.y;
+    gnss_msg.longitude = geo_pos.x;
+    gnss_msg.altitude = 0.0;
+    gnss_msg.status.status = sensor_msgs::msg::NavSatStatus::STATUS_FIX;
+    gnss_msg.status.service = sensor_msgs::msg::NavSatStatus::SERVICE_GPS;
+    gnss_pub_->publish(gnss_msg);
+  }
 
   // Publish dynamic transform sumo_map -> ego_vehicle
   auto t = utils::computeEgoVehicleTransform(rostime, ego_pose_x_, ego_pose_y_, ego_pose_yaw_);
