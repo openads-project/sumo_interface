@@ -144,7 +144,8 @@ class SumoInterface : public rclcpp::Node {
    */
   void updateControlCommand(EgoControlCommand &command,
                             const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg,
-                            const char *source_name);
+                            const char *source_name,
+                            bool is_active);
 
  private:
   /**

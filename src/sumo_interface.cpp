@@ -429,7 +429,8 @@ void SumoInterface::initEgoVehicle() {
 
 void SumoInterface::updateControlCommand(EgoControlCommand &command,
                                             const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg,
-                                            const char *source_name) {
+                                            const char *source_name,
+                                            bool is_active) {
   command.speed = msg->drive.speed;
   // Treat near-zero acceleration as "not provided" so speed setpoints work as expected
   if (std::isfinite(msg->drive.acceleration) && std::abs(msg->drive.acceleration) > 1e-3) {
@@ -439,12 +440,21 @@ void SumoInterface::updateControlCommand(EgoControlCommand &command,
   }
   command.steering = msg->drive.steering_angle;
 
-  RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 200,
-                       "%s control received: speed=%.2f m/s accel=%.2f m/s^2 steer=%.3f rad",
-                       source_name,
-                       command.speed,
-                       command.accel.has_value() ? command.accel.value() : 0.0,
-                       command.steering);
+  if (is_active) {
+    RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 200,
+                         "%s control received: speed=%.2f m/s accel=%.2f m/s^2 steer=%.3f rad",
+                         source_name,
+                         command.speed,
+                         command.accel.has_value() ? command.accel.value() : 0.0,
+                         command.steering);
+  } else {
+    RCLCPP_DEBUG_THROTTLE(this->get_logger(), *this->get_clock(), 200,
+                          "%s control received (inactive): speed=%.2f m/s accel=%.2f m/s^2 steer=%.3f rad",
+                          source_name,
+                          command.speed,
+                          command.accel.has_value() ? command.accel.value() : 0.0,
+                          command.steering);
+  }
 }
 
 void SumoInterface::handleAutomatedControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg) {
@@ -457,7 +467,7 @@ void SumoInterface::handleAutomatedControl(const ackermann_msgs::msg::AckermannD
   }
 
   std::lock_guard<std::mutex> lock(ego_command_mutex_);
-  updateControlCommand(automated_control_command_, msg, "Automated");
+  updateControlCommand(automated_control_command_, msg, "Automated", !manual_control_override_);
 }
 
 void SumoInterface::handleManualControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg) {
@@ -470,7 +480,7 @@ void SumoInterface::handleManualControl(const ackermann_msgs::msg::AckermannDriv
   }
 
   std::lock_guard<std::mutex> lock(ego_command_mutex_);
-  updateControlCommand(manual_control_command_, msg, "Manual");
+  updateControlCommand(manual_control_command_, msg, "Manual", manual_control_override_);
 }
 
 void SumoInterface::handleManualControlOverride(const std_msgs::msg::Bool::SharedPtr msg) {
