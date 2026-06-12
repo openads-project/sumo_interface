@@ -441,7 +441,7 @@ void SumoInterface::updateControlCommand(EgoControlCommand &command,
   command.steering = msg->drive.steering_angle;
 
   if (is_active) {
-    RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 200,
+    RCLCPP_DEBUG_THROTTLE(this->get_logger(), *this->get_clock(), 200,
                          "%s control received: speed=%.2f m/s accel=%.2f m/s^2 steer=%.3f rad",
                          source_name,
                          command.speed,
