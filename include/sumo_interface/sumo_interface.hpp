@@ -34,6 +34,7 @@
 #include <tf2_ros/static_transform_broadcaster.h>
 #include <tf2_ros/transform_broadcaster.h>
 #include <geometry_msgs/msg/transform_stamped.hpp>
+#include <sensor_msgs/msg/nav_sat_fix.hpp>
 
 
 namespace sumo_interface {
@@ -143,7 +144,8 @@ class SumoInterface : public rclcpp::Node {
    */
   void updateControlCommand(EgoControlCommand &command,
                             const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg,
-                            const char *source_name);
+                            const char *source_name,
+                            bool is_active);
 
  private:
   /**
@@ -182,6 +184,7 @@ class SumoInterface : public rclcpp::Node {
   rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr global_obj_publisher_;
   rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr target_frame_fov_obj_publisher_;
   rclcpp::Publisher<perception_msgs::msg::EgoData>::SharedPtr ego_data_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::NavSatFix>::SharedPtr gnss_pub_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr map_info_pub_;
 
   /**

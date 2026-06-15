@@ -310,6 +310,8 @@ void SumoInterface::setup() {
   if (enable_ego_vehicle_) {
     ego_data_pub_ = this->create_publisher<perception_msgs::msg::EgoData>("~/ego_data", 10);
     RCLCPP_INFO(this->get_logger(), "Publishing ego data to '%s'", ego_data_pub_->get_topic_name());
+    gnss_pub_ = this->create_publisher<sensor_msgs::msg::NavSatFix>("~/gnss", 10);
+    RCLCPP_INFO(this->get_logger(), "Publishing GNSS fix to '%s'", gnss_pub_->get_topic_name());
     automated_control_sub_ = this->create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
       "~/controls_automated", 10,
       std::bind(&SumoInterface::handleAutomatedControl, this, std::placeholders::_1));
@@ -427,7 +429,8 @@ void SumoInterface::initEgoVehicle() {
 
 void SumoInterface::updateControlCommand(EgoControlCommand &command,
                                             const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg,
-                                            const char *source_name) {
+                                            const char *source_name,
+                                            bool is_active) {
   command.speed = msg->drive.speed;
   // Treat near-zero acceleration as "not provided" so speed setpoints work as expected
   if (std::isfinite(msg->drive.acceleration) && std::abs(msg->drive.acceleration) > 1e-3) {
@@ -437,12 +440,21 @@ void SumoInterface::updateControlCommand(EgoControlCommand &command,
   }
   command.steering = msg->drive.steering_angle;
 
-  RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 200,
-                       "%s control received: speed=%.2f m/s accel=%.2f m/s^2 steer=%.3f rad",
-                       source_name,
-                       command.speed,
-                       command.accel.has_value() ? command.accel.value() : 0.0,
-                       command.steering);
+  if (is_active) {
+    RCLCPP_DEBUG_THROTTLE(this->get_logger(), *this->get_clock(), 200,
+                         "%s control received: speed=%.2f m/s accel=%.2f m/s^2 steer=%.3f rad",
+                         source_name,
+                         command.speed,
+                         command.accel.has_value() ? command.accel.value() : 0.0,
+                         command.steering);
+  } else {
+    RCLCPP_DEBUG_THROTTLE(this->get_logger(), *this->get_clock(), 200,
+                          "%s control received (inactive): speed=%.2f m/s accel=%.2f m/s^2 steer=%.3f rad",
+                          source_name,
+                          command.speed,
+                          command.accel.has_value() ? command.accel.value() : 0.0,
+                          command.steering);
+  }
 }
 
 void SumoInterface::handleAutomatedControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg) {
@@ -455,7 +467,7 @@ void SumoInterface::handleAutomatedControl(const ackermann_msgs::msg::AckermannD
   }
 
   std::lock_guard<std::mutex> lock(ego_command_mutex_);
-  updateControlCommand(automated_control_command_, msg, "Automated");
+  updateControlCommand(automated_control_command_, msg, "Automated", !manual_control_override_);
 }
 
 void SumoInterface::handleManualControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg) {
@@ -468,7 +480,7 @@ void SumoInterface::handleManualControl(const ackermann_msgs::msg::AckermannDriv
   }
 
   std::lock_guard<std::mutex> lock(ego_command_mutex_);
-  updateControlCommand(manual_control_command_, msg, "Manual");
+  updateControlCommand(manual_control_command_, msg, "Manual", manual_control_override_);
 }
 
 void SumoInterface::handleManualControlOverride(const std_msgs::msg::Bool::SharedPtr msg) {
@@ -753,6 +765,20 @@ void SumoInterface::publishEgoData(const builtin_interfaces::msg::Time & rostime
 
 
   ego_data_pub_->publish(ego_msg);
+
+  // Publish sensor_msgs/NavSatFix
+  if (gnss_pub_) {
+    const auto geo_pos = libsumo::Simulation::convertGeo(ego_pose_x_, ego_pose_y_);
+    sensor_msgs::msg::NavSatFix gnss_msg;
+    gnss_msg.header.stamp = rostime;
+    gnss_msg.header.frame_id = "ego_vehicle";
+    gnss_msg.latitude = geo_pos.y;
+    gnss_msg.longitude = geo_pos.x;
+    gnss_msg.altitude = 0.0;
+    gnss_msg.status.status = sensor_msgs::msg::NavSatStatus::STATUS_FIX;
+    gnss_msg.status.service = sensor_msgs::msg::NavSatStatus::SERVICE_GPS;
+    gnss_pub_->publish(gnss_msg);
+  }
 
   // Publish dynamic transform sumo_map -> ego_vehicle
   auto t = utils::computeEgoVehicleTransform(rostime, ego_pose_x_, ego_pose_y_, ego_pose_yaw_);
