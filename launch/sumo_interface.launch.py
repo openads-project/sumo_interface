@@ -14,6 +14,7 @@ from launch_ros.actions import Node, SetParameter
 def generate_launch_description():
     remappable_topics = [
         DeclareLaunchArgument("ego_data_topic", default_value="~/ego_data", description="topic name for published ego data"),
+        DeclareLaunchArgument("gnss_topic", default_value="~/gnss", description="topic name for published GNSS fix"),
         DeclareLaunchArgument("object_list_topic", default_value="~/object_list", description="topic name for published object list"),
         DeclareLaunchArgument("global_object_list_topic", default_value="~/global_object_list", description="topic name for published global object list"),
         DeclareLaunchArgument("target_frame_fov_object_list_topic", default_value="~/target_frame_fov_object_list", description="topic name for published target-frame FoV object list"),
@@ -38,10 +39,11 @@ def generate_launch_description():
     ]
 
     remappings = [
+        ("~/ego_data", LaunchConfiguration("ego_data_topic")),
+        ("~/gnss", LaunchConfiguration("gnss_topic")),
         ("~/object_list", LaunchConfiguration("object_list_topic")),
         ("~/global_object_list", LaunchConfiguration("global_object_list_topic")),
         ("~/target_frame_fov_object_list", LaunchConfiguration("target_frame_fov_object_list_topic")),
-        ("~/ego_data", LaunchConfiguration("ego_data_topic")),
         ("~/controls_automated", LaunchConfiguration("controls_automated_topic")),
         ("~/controls_manual", LaunchConfiguration("controls_manual_topic")),
         ("~/manual_control_override", LaunchConfiguration("manual_control_override_topic")),
