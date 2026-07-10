@@ -312,6 +312,7 @@ void SumoInterface::setup() {
     RCLCPP_INFO(this->get_logger(), "Publishing ego data to '%s'", ego_data_pub_->get_topic_name());
     gnss_pub_ = this->create_publisher<sensor_msgs::msg::NavSatFix>("~/gnss", 10);
     RCLCPP_INFO(this->get_logger(), "Publishing GNSS fix to '%s'", gnss_pub_->get_topic_name());
+    publishGnssTransform();
     automated_control_sub_ = this->create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
       "~/controls_automated", 10,
       std::bind(&SumoInterface::handleAutomatedControl, this, std::placeholders::_1));
@@ -340,6 +341,19 @@ void SumoInterface::publishMapTransform() {
   tf_static_broadcaster_->sendTransform(t);
   RCLCPP_INFO(this->get_logger(), "Published static transform from %s to sumo_map", t.header.frame_id.c_str());
 
+}
+
+void SumoInterface::publishGnssTransform() {
+  geometry_msgs::msg::TransformStamped t;
+  t.header.stamp = this->now();
+  t.header.frame_id = "ego_vehicle";
+  t.child_frame_id = "gnss";
+  t.transform.translation.x = 0.0;
+  t.transform.translation.y = 0.0;
+  t.transform.translation.z = 1.0;
+  t.transform.rotation.w = 1.0;
+  tf_static_broadcaster_->sendTransform(t);
+  RCLCPP_INFO(this->get_logger(), "Published static transform from ego_vehicle to gnss");
 }
 
 void SumoInterface::simCallback() {
@@ -771,7 +785,7 @@ void SumoInterface::publishEgoData(const builtin_interfaces::msg::Time & rostime
     const auto geo_pos = libsumo::Simulation::convertGeo(ego_pose_x_, ego_pose_y_);
     sensor_msgs::msg::NavSatFix gnss_msg;
     gnss_msg.header.stamp = rostime;
-    gnss_msg.header.frame_id = "ego_vehicle";
+    gnss_msg.header.frame_id = "gnss";
     gnss_msg.latitude = geo_pos.y;
     gnss_msg.longitude = geo_pos.x;
     gnss_msg.altitude = 0.0;

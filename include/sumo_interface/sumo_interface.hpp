@@ -162,6 +162,11 @@ class SumoInterface : public rclcpp::Node {
   void publishMapTransform();
 
   /**
+   * @brief Publishes the static transform for the GNSS antenna mount (ego_vehicle -> gnss)
+   */
+  void publishGnssTransform();
+
+  /**
    * @brief Publishes the SUMO map name derived from the config file path
    */
   void publishMapInfo();
