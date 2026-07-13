@@ -69,6 +69,8 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
   this->declareAndLoadParameter("objects_frequency", obj_freq_, "publish frequency for object list", false);
   this->declareAndLoadParameter("sumo_time_to_teleport", sumo_time_to_teleport_,
                                 "SUMO time-to-teleport in seconds (-1 disables jam teleportation)", false);
+  this->declareAndLoadParameter("sumo_max_num_vehicles", sumo_max_num_vehicles_,
+                                "maximum number of vehicles simultaneously loaded by SUMO", false);
   this->declareAndLoadParameter("sumo_rerouting_period", sumo_rerouting_period_,
                                 "SUMO device.rerouting.period in seconds (0 = at departure only, disables the cyclic rerouting)", false);
 
@@ -223,6 +225,8 @@ void SumoInterface::setup() {
   std::vector<std::string> cmd = {sumo_command, "-c", "/sumo-config/" + map_ + ".sumocfg", "--no-step-log", "--step-length", std::to_string(sim_step_)};
   cmd.emplace_back("--time-to-teleport");
   cmd.emplace_back(std::to_string(sumo_time_to_teleport_));
+  cmd.emplace_back("--max-num-vehicles");
+  cmd.emplace_back(std::to_string(sumo_max_num_vehicles_));
   cmd.emplace_back("--device.rerouting.period");
   cmd.emplace_back(std::to_string(sumo_rerouting_period_));
 
