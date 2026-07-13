@@ -7,3 +7,17 @@ variables:
   TARGET: dev,run
   BASE_IMAGE: rwthika/ros2:jazzy
   COMMAND: ros2 launch sumo_interface sumo_interface.launch.py
+
+Push tag to OpenADS GHCR:
+  stage: .post
+  needs:
+    - Push tag
+  rules:
+    - if: $CI_COMMIT_TAG
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" --username "$CI_REGISTRY_USER" --password-stdin
+    - echo "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
+    - docker context create buildx-context
+    - docker buildx create --use buildx-context
+  script:
+    - docker buildx imagetools create --tag "ghcr.io/openads-project/sumo_interface:${CI_COMMIT_TAG}" "${CI_REGISTRY_IMAGE}:${CI_COMMIT_TAG}"
