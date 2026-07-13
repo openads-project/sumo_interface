@@ -37,7 +37,13 @@ for net_file in "${SUMO_CONFIG_DIR}/net/"*.net.xml; do
 
     python3 /usr/share/sumo/tools/randomTrips.py \
         -n "$net_file" \
-        -r "${SUMO_CONFIG_DIR}/rou/${base}.rou.xml"
+        -r "${SUMO_CONFIG_DIR}/rou/${base}.rou.xml" \
+        --max-num-vehicles 100 \
+        --insertion-density 30 \
+        --time-to-teleport 300 \
+        --binomial 10 \
+        --fringe-factor 10 \
+        -L
 
     cat > "${SUMO_CONFIG_DIR}/${base}.sumocfg" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
