@@ -2,7 +2,7 @@ include:
   - remote: https://raw.githubusercontent.com/ika-rwth-aachen/docker-ros/main/.gitlab-ci/docker-ros.yml
 
 variables:
-  PLATFORM: amd64,arm64
+  PLATFORM: amd64
   RMW_IMPLEMENTATION: rmw_zenoh_cpp
   TARGET: dev,run
   BASE_IMAGE: rwthika/ros2:jazzy
