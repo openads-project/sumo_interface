@@ -1,6 +1,6 @@
 # `sumo_interface`
 
-ROS 2 interface between the SUMO traffic simulator and perception message pipelines.
+ROS 2 interface between the SUMO traffic simulator and ika perception messages
 
 ## Nodes
 
