@@ -65,6 +65,13 @@ struct UtmTrackingState {
   bool initial_northp = true;
 };
 
+struct UtmCoordinates {
+  double x = 0.0;
+  double y = 0.0;
+  int zone = 0;
+  bool northp = true;
+};
+
 struct MapOrigin {
   double utm_x = 0.0;
   double utm_y = 0.0;
@@ -89,8 +96,18 @@ TargetFrameConfig createTargetFrameConfig(bool enabled,
                                           int utm_zone,
                                           bool utm_northp);
 
+/// Name of the TF frame of a UTM zone, e.g. "utm_32N".
+std::string utmFrameId(int zone, bool northp);
+
+/// UTM coordinates of the origin of the sumo_map frame.
+UtmCoordinates sumoMapOriginToUTM(const MapOrigin& origin);
+
 geometry_msgs::msg::TransformStamped computeSumoMapTransform(const rclcpp::Time& now,
                                                              const MapOrigin& origin);
+
+/// Transform from the UTM frame of the target frame's zone to the target frame.
+geometry_msgs::msg::TransformStamped computeTargetFrameTransform(const rclcpp::Time& now,
+                                                                 const TargetFrameConfig& target_config);
 
 geometry_msgs::msg::TransformStamped computeEgoVehicleTransform(
     const rclcpp::Time& now,

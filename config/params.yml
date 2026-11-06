@@ -4,6 +4,7 @@
     headless_mode: false
     realtime_factor: 1.0
     sim_step: 0.01
+    start_unix_time_stamp: -1.0  # offset added to the SUMO time to obtain the ROS time; if negative, uses wall-clock time at simulation start (Unix time is required for ETSI ITS messages)
     enable_traci_server: false
     traci_server_port: 8813
     traci_server_num_clients: 0
@@ -41,3 +42,7 @@
     target_frame_utm_zone: 0
     target_frame_utm_northp: true
     target_frame_fov_radius: -1.0  # if positive, publishes target-frame FoV object list within this radius
+
+    # ETSI ITS messages (CPM from object lists, CAM from ego data)
+    enable_etsi_its_messages: true  # requires the ROS time to be Unix time, see start_unix_time_stamp
+    global_cpm_station_id: 0        # station ID of the roadside unit sending the global CPM

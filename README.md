@@ -19,6 +19,9 @@ flowchart LR
     NODE -->|~/gnss| P4:::hidden
     NODE -->|~/map_info| P5:::hidden
     NODE -->|/clock| P6:::hidden
+    NODE -->|~/cpm| P7:::hidden
+    NODE -->|~/global_cpm| P8:::hidden
+    NODE -->|~/cam| P9:::hidden
     classDef hidden display: none;
 ```
 
@@ -40,7 +43,10 @@ flowchart LR
 | `~/ego_data` | `perception_msgs/msg/EgoData` | Ego vehicle odometry state (only published if `enable_ego_vehicle` is true) |
 | `~/gnss` | `sensor_msgs/msg/NavSatFix` | Ego vehicle GNSS fix (only published if `enable_ego_vehicle` is true) |
 | `~/map_info` | `std_msgs/msg/String` | Name of the loaded SUMO map (latched) |
-| `/clock` | `rosgraph_msgs/msg/Clock` | Simulation clock |
+| `/clock` | `rosgraph_msgs/msg/Clock` | Simulation clock (SUMO time shifted by `start_unix_time_stamp`) |
+| `~/cpm` | `etsi_its_cpm_ts_msgs/msg/CollectivePerceptionMessage` | `~/object_list` as CPM sent by the ego vehicle (only published if `enable_etsi_its_messages` and `enable_ego_vehicle` are true) |
+| `~/global_cpm` | `etsi_its_cpm_ts_msgs/msg/CollectivePerceptionMessage` | `~/global_object_list` as CPM sent by a virtual roadside unit at the center of the SUMO network (only published if `enable_etsi_its_messages` is true) |
+| `~/cam` | `etsi_its_cam_msgs/msg/CAM` | `~/ego_data` as CAM (only published if `enable_etsi_its_messages` and `enable_ego_vehicle` are true) |
 
 #### Parameters
 
@@ -50,6 +56,7 @@ flowchart LR
 | `start_on_launch` | `bool` | `true` | Start SUMO immediately when GUI is used (adds `--start`) |
 | `realtime_factor` | `double` | `1.0` | Factor to speed up or slow down simulation time |
 | `sim_step` | `double` | `0.1` | Step size for the SUMO simulation |
+| `start_unix_time_stamp` | `double` | `-1.0` | Offset in seconds added to the SUMO time to obtain the ROS time, e.g. the Unix time required by ETSI ITS messages (< 0 uses the wall-clock time at simulation start, 0 starts the ROS time at 0) |
 | `map` | `string` | `"campus"` | SUMO map name |
 | `objects_frequency` | `double` | `1.0` | Publish frequency for the object list |
 | `sumo_time_to_teleport` | `double` | `-1.0` | SUMO time-to-teleport in seconds (-1 disables jam teleportation) |
@@ -74,6 +81,8 @@ flowchart LR
 | `target_frame_utm_zone` | `int` | `0` | Target frame UTM zone |
 | `target_frame_utm_northp` | `bool` | `true` | Target frame UTM north/south hemisphere |
 | `target_frame_fov_radius` | `double` | `-1.0` | Radius in meters for target-frame FoV object list publishing (<= 0 disables) |
+| `enable_etsi_its_messages` | `bool` | `true` | Publish object lists as ETSI ITS CPMs and ego data as ETSI ITS CAM (requires Unix time, see `start_unix_time_stamp`) |
+| `global_cpm_station_id` | `int` | `0` | ETSI ITS station ID of the roadside unit sending the global CPM |
 
 ### `manual_control`
 
@@ -132,6 +141,9 @@ SDL-based GUI for manually driving the ego vehicle (keyboard input).
 | `controls_manual_topic` | `"/sumo/manual_control/controls_manual"` | topic name for manual ego control commands |
 | `manual_control_override_topic` | `"/sumo/manual_control_override"` | topic name for manual control override |
 | `map_info_topic` | `"~/map_info"` | topic name for map information |
+| `cpm_topic` | `"~/cpm"` | topic name for published CPM of the object list |
+| `global_cpm_topic` | `"~/global_cpm"` | topic name for published CPM of the global object list |
+| `cam_topic` | `"~/cam"` | topic name for published CAM of the ego data |
 
 ### [`sumo_manual_control.launch.py`](launch/sumo_manual_control.launch.py)
 

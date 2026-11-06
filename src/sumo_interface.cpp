@@ -73,6 +73,9 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
                                 "maximum number of vehicles simultaneously loaded by SUMO", false);
   this->declareAndLoadParameter("sumo_rerouting_period", sumo_rerouting_period_,
                                 "SUMO device.rerouting.period in seconds (0 = at departure only, disables the cyclic rerouting)", false);
+  this->declareAndLoadParameter("start_unix_time_stamp", start_unix_time_stamp_,
+                                "offset in seconds added to the SUMO time to obtain the ROS time, e.g. the Unix time required "
+                                "by ETSI ITS messages (< 0 uses the wall-clock time at simulation start)", false);
 
   // TraCI server parameters
   this->declareAndLoadParameter("enable_traci_server", enable_traci_server_, "enable the embedded TraCI server for remote clients", false);
@@ -99,6 +102,12 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
   this->declareAndLoadParameter("target_frame_utm_northp", target_frame_utm_northp_, "target frame UTM north/south hemisphere", false);
   this->declareAndLoadParameter("target_frame_fov_radius", target_frame_fov_radius_,
                                 "radius in meters for target-frame FoV object list publishing (<= 0 disables)", false);
+
+  // ETSI ITS message parameters
+  this->declareAndLoadParameter("enable_etsi_its_messages", enable_etsi_its_messages_,
+                                "publish object lists as ETSI ITS CPMs and ego data as ETSI ITS CAM", false);
+  this->declareAndLoadParameter("global_cpm_station_id", global_cpm_station_id_,
+                                "ETSI ITS station ID of the roadside unit sending the global CPM", false);
 
   // Initialize ego control state
   automated_control_command_.speed = std::max(0.0, ego_spawn_speed_);
@@ -270,6 +279,15 @@ void SumoInterface::setup() {
   auto result = start_future.get();
   RCLCPP_INFO(this->get_logger(), "Started: %s", result.second.c_str());
 
+  // The ROS time is the SUMO time shifted by an offset, e.g. to provide the Unix time required by ETSI ITS messages
+  if (start_unix_time_stamp_ < 0.0) {
+    const auto wall_time = rclcpp::Duration::from_nanoseconds(rclcpp::Clock(RCL_SYSTEM_TIME).now().nanoseconds());
+    clock_offset_ = wall_time - rclcpp::Duration::from_seconds(libsumo::Simulation::getTime());
+  } else {
+    clock_offset_ = rclcpp::Duration::from_seconds(start_unix_time_stamp_);
+  }
+  RCLCPP_INFO(this->get_logger(), "ROS time is SUMO time + %.3f s", clock_offset_.seconds());
+
   // Callback for dynamic parameter configuration
   parameters_callback_ = this->add_on_set_parameters_callback(std::bind(&SumoInterface::parametersCallback, this, std::placeholders::_1));
 
@@ -331,6 +349,52 @@ void SumoInterface::setup() {
     RCLCPP_INFO(this->get_logger(), "Subscribed to manual control override topic: '%s'", manual_control_override_sub_->get_topic_name());
     initEgoVehicle();
   }
+
+  if (enable_etsi_its_messages_) {
+    setupEtsiItsMessages();
+  }
+}
+
+void SumoInterface::setupEtsiItsMessages() {
+  constexpr double ETSI_ITS_EPOCH_UNIX_TIME = 1072915200.0;  // 2004-01-01, start of the ETSI ITS timestamps
+  if (clock_offset_.seconds() < ETSI_ITS_EPOCH_UNIX_TIME) {
+    RCLCPP_WARN(this->get_logger(),
+                "ETSI ITS messages require the ROS time to be a Unix time after 2004; set 'start_unix_time_stamp' "
+                "to a negative value (wall-clock time) or to a Unix time");
+  }
+
+  // The conversions look up the transforms from the message frames to UTM. This node knows all of them, so it fills
+  // a local buffer directly instead of listening to /tf, where its own ego transform would only arrive after the
+  // conversion. Lookups are checked before each conversion (see requireEtsiTransform), so the conversions never wait;
+  // the dedicated-thread flag only keeps tf2_ros from rejecting their lookups with timeout, and the steady clock keeps
+  // any wait finite, as the simulation clock stands still while the simulation callback blocks.
+  etsi_tf_buffer_ = std::make_unique<tf2_ros::Buffer>(std::make_shared<rclcpp::Clock>(RCL_STEADY_TIME));
+  etsi_tf_buffer_->setUsingDedicatedThread(true);
+  etsi_utm_origin_ = utils::sumoMapOriginToUTM(sumo_map_origin_);
+  etsi_utm_frame_ = utils::utmFrameId(etsi_utm_origin_.zone, etsi_utm_origin_.northp);
+  etsi_tf_buffer_->setTransform(utils::computeSumoMapTransform(this->now(), sumo_map_origin_), this->get_name(), true);
+  if (target_frame_config_.enabled) {
+    etsi_tf_buffer_->setTransform(utils::computeTargetFrameTransform(this->now(), target_frame_config_), this->get_name(), true);
+  }
+
+  // The global CPM is sent by a virtual roadside unit at the center of the SUMO network, as CPMs can only encode
+  // object positions within 1310.71 m of their reference position
+  const auto net_boundary = libsumo::Simulation::getNetBoundary().value;
+  geometry_msgs::msg::TransformStamped net_center;
+  net_center.header.frame_id = "sumo_map";
+  net_center.child_frame_id = GLOBAL_CPM_REFERENCE_FRAME;
+  net_center.transform.translation.x = 0.5 * (net_boundary.front().x + net_boundary.back().x);
+  net_center.transform.translation.y = 0.5 * (net_boundary.front().y + net_boundary.back().y);
+  etsi_tf_buffer_->setTransform(net_center, this->get_name(), true);
+
+  global_cpm_pub_ = this->create_publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>("~/global_cpm", 10);
+  RCLCPP_INFO(this->get_logger(), "Publishing global CPM to '%s'", global_cpm_pub_->get_topic_name());
+  if (enable_ego_vehicle_) {
+    cpm_pub_ = this->create_publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>("~/cpm", 10);
+    RCLCPP_INFO(this->get_logger(), "Publishing CPM to '%s'", cpm_pub_->get_topic_name());
+    cam_pub_ = this->create_publisher<etsi_its_cam_msgs::msg::CAM>("~/cam", 10);
+    RCLCPP_INFO(this->get_logger(), "Publishing CAM to '%s'", cam_pub_->get_topic_name());
+  }
 }
 
 void SumoInterface::publishMapInfo() {
@@ -364,9 +428,11 @@ void SumoInterface::simCallback() {
   // Generate and publish clock message
   double sim_time = libsumo::Simulation::getTime();
   RCLCPP_DEBUG(this->get_logger(), "SUMO simulation time: %f", sim_time);
+  builtin_interfaces::msg::Time sumo_time;
+  sumo_time.sec = static_cast<int32_t>(sim_time);
+  sumo_time.nanosec = static_cast<uint32_t>((sim_time - sumo_time.sec) * 1e9);
   rosgraph_msgs::msg::Clock clock_msg;
-  clock_msg.clock.sec = static_cast<int32_t>(sim_time);
-  clock_msg.clock.nanosec = static_cast<uint32_t>((sim_time - clock_msg.clock.sec) * 1e9);
+  clock_msg.clock = rclcpp::Time(sumo_time) + clock_offset_;
   clock_publisher_->publish(clock_msg);
   
   // Publish object list at specified frequency
@@ -700,7 +766,11 @@ void SumoInterface::publishObjectLists(builtin_interfaces::msg::Time rostime) {
   if (publish_target_frame_fov) {
     target_frame_fov_obj_publisher_->publish(target_frame_fov_list);
   }
-  publishEgoData(rostime);
+  const auto ego_data = publishEgoData(rostime);
+
+  if (enable_etsi_its_messages_) {
+    publishEtsiItsMessages(obj_list, global_list, ego_data);
+  }
 }
 
 perception_msgs::msg::Object SumoInterface::createObjectFromVehicle(
@@ -740,15 +810,15 @@ perception_msgs::msg::Object SumoInterface::createObjectFromVehicle(
 }
 
 
-void SumoInterface::publishEgoData(const builtin_interfaces::msg::Time & rostime) {
+std::optional<perception_msgs::msg::EgoData> SumoInterface::publishEgoData(const builtin_interfaces::msg::Time & rostime) {
   if (!enable_ego_vehicle_ || !ego_spawned_ || !ego_data_pub_) {
-    return;
+    return std::nullopt;
   }
 
   if (!ego_pose_initialized_) {
     RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
                          "Cannot publish ego data: pose not initialized yet");
-    return;
+    return std::nullopt;
   }
 
   perception_msgs::msg::EgoData ego_msg;
@@ -801,6 +871,69 @@ void SumoInterface::publishEgoData(const builtin_interfaces::msg::Time & rostime
   // Publish dynamic transform sumo_map -> ego_vehicle
   auto t = utils::computeEgoVehicleTransform(rostime, ego_pose_x_, ego_pose_y_, ego_pose_yaw_);
   tf_broadcaster_->sendTransform(t);
+
+  return ego_msg;
+}
+
+void SumoInterface::publishEtsiItsMessages(const perception_msgs::msg::ObjectList &obj_list,
+                                           const perception_msgs::msg::ObjectList &global_list,
+                                           const std::optional<perception_msgs::msg::EgoData> &ego_data) {
+  const auto &stamp = global_list.header.stamp;
+
+  try {
+    requireEtsiTransform(global_list.header.frame_id, stamp);
+    requireEtsiTransform(GLOBAL_CPM_REFERENCE_FRAME, stamp);
+    etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage cpm;
+    openads_etsi_its_conversion::objectlist2cpm(
+      global_list, cpm, *etsi_tf_buffer_,
+      etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_RSU_CONTAINER,
+      static_cast<uint32_t>(global_cpm_station_id_), GLOBAL_CPM_REFERENCE_FRAME, etsi_utm_origin_.zone,
+      etsi_utm_origin_.northp);
+    global_cpm_pub_->publish(cpm);
+  } catch (const std::exception &e) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
+                         "Cannot convert global object list to CPM: %s", e.what());
+  }
+
+  // The ego-relative object list is perceived by the ego vehicle, which also sends the CAM
+  if (!ego_data) return;
+
+  etsi_tf_buffer_->setTransform(utils::computeEgoVehicleTransform(stamp, ego_pose_x_, ego_pose_y_, ego_pose_yaw_),
+                                this->get_name());
+  // Truncated to the 32 bit ETSI ITS station ID, as done in egodata2cam
+  const auto ego_station_id = static_cast<uint32_t>(ego_data->vehicle_id);
+
+  try {
+    requireEtsiTransform(obj_list.header.frame_id, stamp);
+    requireEtsiTransform(ego_data->header.frame_id, stamp);
+    etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage cpm;
+    openads_etsi_its_conversion::objectlist2cpm(
+      obj_list, cpm, *etsi_tf_buffer_,
+      etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_VEHICLE_CONTAINER,
+      ego_station_id, ego_data->header.frame_id, etsi_utm_origin_.zone, etsi_utm_origin_.northp);
+    cpm_pub_->publish(cpm);
+  } catch (const std::exception &e) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
+                         "Cannot convert object list to CPM: %s", e.what());
+  }
+
+  try {
+    requireEtsiTransform(ego_data->header.frame_id, stamp);
+    etsi_its_cam_msgs::msg::CAM cam;
+    openads_etsi_its_conversion::egodata2cam(*ego_data, cam, *etsi_tf_buffer_, etsi_utm_origin_.zone,
+                                             etsi_utm_origin_.northp);
+    cam_pub_->publish(cam);
+  } catch (const std::exception &e) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
+                         "Cannot convert ego data to CAM: %s", e.what());
+  }
+}
+
+void SumoInterface::requireEtsiTransform(const std::string &frame_id, const builtin_interfaces::msg::Time &stamp) const {
+  std::string error;
+  if (!etsi_tf_buffer_->canTransform(etsi_utm_frame_, frame_id, tf2_ros::fromMsg(stamp), &error)) {
+    throw tf2::LookupException(error);
+  }
 }
 
 bool SumoInterface::wouldCollide(double x, double y, double yaw) const {

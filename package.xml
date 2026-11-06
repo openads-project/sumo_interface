@@ -19,11 +19,15 @@
   <depend>perception_msgs_utils</depend>
   <depend>perception_msgs</depend>
   <depend>ackermann_msgs</depend>
+  <depend>etsi_its_cam_msgs</depend>
+  <depend>etsi_its_cpm_ts_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>nav_msgs</depend>
+  <depend>openads_etsi_its_conversion</depend>
   <depend>rclcpp</depend>
   <depend>std_msgs</depend>
   <depend>tf2</depend>
+  <depend>tf2_ros</depend>
 
   <export>
     <build_type>ament_cmake</build_type>

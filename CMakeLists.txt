@@ -15,11 +15,15 @@ find_package(perception_msgs REQUIRED)
 find_package(perception_msgs_utils REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(ackermann_msgs REQUIRED)
+find_package(etsi_its_cam_msgs REQUIRED)
+find_package(etsi_its_cpm_ts_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(openads_etsi_its_conversion REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
 find_package(tinyxml2 REQUIRED)
 find_package(SDL2 REQUIRED)
 find_package(SDL2_ttf REQUIRED)
@@ -49,6 +53,8 @@ target_include_directories(sumo_manual_control PUBLIC
 
 ament_target_dependencies(${TARGET_NAME}
   ackermann_msgs
+  etsi_its_cam_msgs
+  etsi_its_cpm_ts_msgs
   geometry_msgs
   nav_msgs
   rclcpp
@@ -57,6 +63,7 @@ ament_target_dependencies(${TARGET_NAME}
   sensor_msgs
   std_msgs
   tf2
+  tf2_ros
 )
 
 ament_target_dependencies(sumo_manual_control
@@ -69,6 +76,7 @@ find_library(SUMOCPP_LIB sumocpp)
 target_link_libraries(${TARGET_NAME}
   ${SUMOCPP_LIB}
   ${GeographicLib_LIBRARIES}
+  openads_etsi_its_conversion::openads_etsi_its_conversion
   tinyxml2::tinyxml2
 )
 

@@ -7,3 +7,7 @@ repositories:
     type: git
     url: https://github.com/ros-drivers/ackermann_msgs.git
     version: ros2
+  openads_etsi_its_conversion:
+    type: git
+    url: https://gitlab.ika.rwth-aachen.de/fb-fi/definitions/ad2etsi.git
+    version: main

@@ -23,13 +23,6 @@ double wrapToPi(double angle) {
   return angle - M_PI;
 }
 
-struct UtmCoordinates {
-  double x = 0.0;
-  double y = 0.0;
-  int zone = 0;
-  bool northp = true;
-};
-
 UtmCoordinates toUTM(double sumo_x, double sumo_y, const MapOrigin &origin) {
   UtmCoordinates utm;
   if (origin.synthetic) {
@@ -72,30 +65,57 @@ TargetFrameConfig createTargetFrameConfig(bool enabled,
   return config;
 }
 
-geometry_msgs::msg::TransformStamped computeSumoMapTransform(const rclcpp::Time& now,
-                                                             const MapOrigin& origin) {
-  int zone = origin.utm_zone;
-  bool northp = origin.utm_northp;
-  double x = origin.utm_x;
-  double y = origin.utm_y;
+std::string utmFrameId(int zone, bool northp) {
+  return "utm_" + std::to_string(zone) + (northp ? "N" : "S");
+}
+
+UtmCoordinates sumoMapOriginToUTM(const MapOrigin& origin) {
+  UtmCoordinates utm{origin.utm_x, origin.utm_y, origin.utm_zone, origin.utm_northp};
 
   if (!origin.valid) {
     auto geo_pos = libsumo::Simulation::convertGeo(0.0, 0.0);
     double gamma = 0.0;
     double k = 1.0;
-    GeographicLib::UTMUPS::Forward(geo_pos.y, geo_pos.x, zone, northp, x, y, gamma, k);
+    GeographicLib::UTMUPS::Forward(geo_pos.y, geo_pos.x, utm.zone, utm.northp, utm.x, utm.y, gamma, k);
   }
 
-  std::string utm_frame = "utm_" + std::to_string(zone) + (northp ? "N" : "S");
+  return utm;
+}
+
+geometry_msgs::msg::TransformStamped computeSumoMapTransform(const rclcpp::Time& now,
+                                                             const MapOrigin& origin) {
+  const auto utm = sumoMapOriginToUTM(origin);
 
   geometry_msgs::msg::TransformStamped t;
   t.header.stamp = now;
-  t.header.frame_id = utm_frame;
+  t.header.frame_id = utmFrameId(utm.zone, utm.northp);
   t.child_frame_id = "sumo_map";
 
-  t.transform.translation.x = x;
-  t.transform.translation.y = y;
+  t.transform.translation.x = utm.x;
+  t.transform.translation.y = utm.y;
   t.transform.translation.z = 0.0;
+
+  return t;
+}
+
+geometry_msgs::msg::TransformStamped computeTargetFrameTransform(const rclcpp::Time& now,
+                                                                 const TargetFrameConfig& target_config) {
+  // Pose of the target frame in UTM, as used by transformToFrame
+  geometry_msgs::msg::TransformStamped t;
+  t.header.stamp = now;
+  t.header.frame_id = utmFrameId(target_config.utm_zone, target_config.utm_northp);
+  t.child_frame_id = target_config.frame_id;
+
+  t.transform.translation.x = target_config.origin_utm_x;
+  t.transform.translation.y = target_config.origin_utm_y;
+  t.transform.translation.z = 0.0;
+
+  tf2::Quaternion q;
+  q.setRPY(0, 0, target_config.yaw_offset_rad);
+  t.transform.rotation.x = q.x();
+  t.transform.rotation.y = q.y();
+  t.transform.rotation.z = q.z();
+  t.transform.rotation.w = q.w();
 
   return t;
 }
