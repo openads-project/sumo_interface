@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -28,6 +29,7 @@
 #include <perception_msgs/msg/object_list.hpp>
 #include <perception_msgs_utils/object_access.hpp>
 
+#include <sumo_interface/object_list_source.hpp>
 #include <sumo_interface/utils.hpp>
 
 #include <etsi_its_cam_msgs/msg/cam.hpp>
@@ -149,6 +151,76 @@ class SumoInterface : public rclcpp::Node {
   void requireEtsiTransform(const std::string &frame_id, const builtin_interfaces::msg::Time &stamp) const;
 
   /**
+   * @brief Converts an object list to a CPM and publishes it; conversion errors are logged
+   * @param description name of the CPM in log messages
+   */
+  void publishCpm(const perception_msgs::msg::ObjectList &object_list,
+                  uint8_t originating_container,
+                  uint32_t station_id,
+                  const std::string &reference_frame,
+                  const rclcpp::Publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>::SharedPtr &publisher,
+                  const std::string &description);
+
+  /**
+   * @brief Converts ego data to a CAM and publishes it; conversion errors are logged
+   * @param description name of the CAM in log messages
+   */
+  void publishCam(const perception_msgs::msg::EgoData &ego_data,
+                  const rclcpp::Publisher<etsi_its_cam_msgs::msg::CAM>::SharedPtr &publisher,
+                  const std::string &description);
+
+  /**
+   * @brief SUMO vehicle state of one simulation step
+   */
+  struct VehicleSnapshot {
+    std::string id;
+    Pose2D pose;                          ///< pose in sumo_map
+    perception_msgs::msg::Object object;  ///< object without pose and frame
+  };
+
+  /**
+   * @brief Declares and loads the parameters of the object list sources
+   */
+  void loadObjectListSources();
+
+  /**
+   * @brief Declares and loads the parameters of one object list source
+   * @throws std::exception if the configuration is invalid
+   */
+  ObjectListSource loadObjectListSource(const std::string &name);
+
+  /**
+   * @brief Declares and loads the pose parameters under the given prefix
+   * @throws std::exception if the configuration is invalid
+   */
+  SourcePose loadSourcePose(const std::string &prefix);
+
+  /**
+   * @brief Resolves the source poses in SUMO, publishes the roadside unit frames, draws the roadside units in the
+   *        SUMO GUI and creates the object list publishers
+   */
+  void setupObjectListSources();
+
+  /**
+   * @brief Respawns connected vehicles that left the network, extends their routes before they reach the end and
+   *        attaches their perception regions to them in the SUMO GUI
+   */
+  void updateConnectedVehicles();
+
+  /**
+   * @brief Publishes the object lists, frames and ETSI ITS messages of all object list sources
+   * @param vehicles state of all SUMO vehicles
+   * @param rostime ROS time
+   */
+  void publishObjectListSources(const std::vector<VehicleSnapshot> &vehicles, const builtin_interfaces::msg::Time &rostime);
+
+  /**
+   * @brief Creates ego data of a connected vehicle in its own frame, as input for its CAM
+   */
+  perception_msgs::msg::EgoData createConnectedVehicleData(const ObjectListSource &source,
+                                                           const builtin_interfaces::msg::Time &rostime) const;
+
+  /**
    * @brief Handles incoming automated ego control commands
    */
   void handleAutomatedControl(const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr msg);
@@ -183,8 +255,11 @@ class SumoInterface : public rclcpp::Node {
    * @param rostime ROS time
   */
   void publishObjectLists(builtin_interfaces::msg::Time rostime);
+
+  /**
+   * @brief Creates an object from the state of a SUMO vehicle, leaving its pose and frame unset
+   */
   perception_msgs::msg::Object createObjectFromVehicle(const std::string &id,
-                                                        const utils::TransformResult &transform,
                                                         const builtin_interfaces::msg::Time &rostime) const;
 
   std::shared_ptr<tf2_ros::StaticTransformBroadcaster> tf_static_broadcaster_;
@@ -270,6 +345,14 @@ class SumoInterface : public rclcpp::Node {
   std::unique_ptr<tf2_ros::Buffer> etsi_tf_buffer_;
   utils::UtmCoordinates etsi_utm_origin_;  // origin of sumo_map, whose UTM zone is used for the conversions
   std::string etsi_utm_frame_;             // TF frame of that UTM zone
+
+  // Object list sources
+  std::vector<ObjectListSource> object_list_sources_;
+  bool visualize_object_list_sources_ = true;  // draw the sources and their perception regions in the SUMO GUI
+  std::map<std::string, std::vector<std::string>> connected_vehicle_destinations_;  // candidate destination edges per vehicle type
+  std::mt19937 connected_vehicle_rng_{42};                   // fixed seed for reproducible routes
+  std::vector<int64_t> connected_vehicle_color_{0, 120, 255, 255};  // RGBA, to tell them apart in the SUMO GUI
+  std::vector<int64_t> roadside_unit_color_{255, 128, 0, 255};      // RGBA of the roadside units in the SUMO GUI
 
   // TraCI server configuration
   bool enable_traci_server_ = false;
