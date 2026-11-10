@@ -25,6 +25,7 @@ flowchart LR
     NODE -->|~/#lt;source#gt;/object_list| P10:::hidden
     NODE -->|~/#lt;source#gt;/cpm| P11:::hidden
     NODE -->|~/#lt;source#gt;/cam| P12:::hidden
+    NODE -->|~/#lt;source#gt;/route| P13:::hidden
     classDef hidden display: none;
 ```
 
@@ -53,6 +54,7 @@ flowchart LR
 | `~/<source>/object_list` | `perception_msgs/msg/ObjectList` | SUMO vehicles within the perception region of an [object list source](#object-list-sources), in frame `<source>` |
 | `~/<source>/cpm` | `etsi_its_cpm_ts_msgs/msg/CollectivePerceptionMessage` | `~/<source>/object_list` as CPM (only published if `enable_etsi_its_messages` is true) |
 | `~/<source>/cam` | `etsi_its_cam_msgs/msg/CAM` | CAM of a connected vehicle source (only published if `enable_etsi_its_messages` is true) |
+| `~/<source>/route` | `route_planning_msgs/msg/Route` | Planned route of a connected vehicle source in frame `sumo_map` (only published if `connected_vehicle_routes.enabled` is true), see [Connected Vehicle Routes](#connected-vehicle-routes) |
 
 #### Parameters
 
@@ -99,6 +101,11 @@ flowchart LR
 | `object_list_source_params.<name>.station_id` | `int` | hash of `<name>` | ETSI ITS station ID of the source |
 | `object_list_source_params.<name>.perception_region_shape.circular.radius` | `double` | | Radius of a circular perception region in m |
 | `object_list_source_params.<name>.perception_region_shape.polygonal.polygon.x` / `.y` | `double[]` | | Nodes of a polygonal perception region in the source frame in m (at least 3) |
+| `connected_vehicle_routes.enabled` | `bool` | `true` | Publish the [routes of the connected vehicles](#connected-vehicle-routes) |
+| `connected_vehicle_routes.frequency` | `double` | `10.0` | Maximum frequency of the routes in Hz (at most `objects_frequency`); a route of 320 m is about 70 KiB |
+| `connected_vehicle_routes.sampling_distance` | `double` | `1.0` | Distance between route elements in m |
+| `connected_vehicle_routes.length_ahead` | `double` | `300.0` | Length of the routes ahead of the vehicles in m |
+| `connected_vehicle_routes.length_behind` | `double` | `20.0` | Length of the routes behind the vehicles in m |
 
 #### Object List Sources
 
@@ -106,10 +113,10 @@ In addition to the ego vehicle, roadside units and connected vehicles can publis
 
 - **Pose**: the position is given either by `pose.latitude` and `pose.longitude` (WGS84) or by `pose.x` and `pose.y` (SUMO map frame). `pose.yaw` is the direction of the x axis of the source frame in degrees, counter-clockwise from east: 0 is east, 90 is north. As the SUMO map frame is aligned with UTM, east and north refer to the UTM grid. Integer values such as `yaw: 90` are accepted.
 - **Roadside units** (`type: rsu`) are placed at `pose`. A static transform `sumo_map` → `<name>` is published on `/tf_static`.
-- **Connected vehicles** (`type: vehicle`) are spawned at `pose` and driven by SUMO. Before reaching the end of its route, a connected vehicle is rerouted to a random reachable edge, so it keeps driving. If it leaves the network anyway, it is respawned at `pose`. The dynamic transform `sumo_map` → `<name>` is published on `/tf` with each object list. Connected vehicles are blue in the SUMO GUI.
+- **Connected vehicles** (`type: vehicle`) are spawned at `pose` and driven by SUMO on random routes. Their destinations are the edges of the largest part of the network in which all edges reach each other, so they never drive into roads leaving the map or areas connected only one-way. Their SUMO route is extended to further random destinations while less than `connected_vehicle_routes.length_ahead` + 200 m of it are ahead, so they keep driving and keep their plan. If one leaves the network anyway, e.g. because `pose` lies outside that part, it is respawned at `pose`. The dynamic transform `sumo_map` → `<name>` is published on `/tf` with each object list; its origin is SUMO's vehicle position, the center of the front bumper. Connected vehicles are blue in the SUMO GUI.
 - **Perception region**: configure exactly one shape in the source frame (x forward, y left). Either use `perception_region_shape.circular.radius`, or `perception_region_shape.polygonal.polygon.x/y`, like in the CPM generation of the real RITA roadside units. Polygons may be non-convex.
 - **SUMO GUI**: if `visualize_object_list_sources` is true, each roadside unit is shown as an orange marker with an arrow along the x axis of its frame. Each perception region is drawn as a translucent area below the roads, with an outline above the roads where it crosses them. Connected vehicles carry their perception region in blue. The shapes have the type `object_list_source`; the region of a source is the polygon `<name>_perception_region`.
-- **Output**: `~/<name>/object_list` in frame `<name>`, with the station ID as `sensor_id` of each object. If `enable_etsi_its_messages` is true, the node also publishes `~/<name>/cpm`, from an originating RSU or vehicle container. Connected vehicles additionally publish `~/<name>/cam`. CAM and CPMs of a source share its station ID.
+- **Output**: `~/<name>/object_list` in frame `<name>`, with the station ID as `sensor_id` of each object. If `enable_etsi_its_messages` is true, the node also publishes `~/<name>/cpm`, from an originating RSU or vehicle container. Connected vehicles additionally publish `~/<name>/cam` and, if `connected_vehicle_routes.enabled` is true, their planned route on `~/<name>/route` (see [Connected Vehicle Routes](#connected-vehicle-routes)). CAM and CPMs of a source share its station ID.
 - **Names** must start with a letter and contain only letters, digits and underscores. They must not collide with other frames (`sumo_map`, `ego_vehicle`, `gnss`, `utm_*`, the target frame) or with SUMO vehicle IDs. The source list cannot be set to an empty list in a parameter file; omit it instead.
 
 ```yaml
@@ -135,6 +142,18 @@ object_list_source_params:
           x: [0.0, 60.0, 60.0, 0.0]
           y: [-10.0, -40.0, 40.0, 10.0]
 ```
+
+#### Connected Vehicle Routes
+
+Each connected vehicle publishes the route it is going to drive as `route_planning_msgs/msg/Route` ([planning_interfaces](https://github.com/ika-rwth-aachen/planning_interfaces)) on `~/<name>/route`, in frame `sumo_map`, e.g. as input for cooperative planning. The route is derived from the vehicle's SUMO route and the SUMO network:
+
+- **Lanes**: on the edges of its SUMO route, the vehicle keeps its lane as long as that lane leads along the route, and otherwise changes to the closest suitable lane, as few times as possible. This is the suggested lane. Lane changes are spread over the edge on which they are needed, at most 30 m apart.
+- **Route elements**: one every `connected_vehicle_routes.sampling_distance` along the suggested lane, from `length_behind` behind to `length_ahead` ahead of the vehicle (a local window, like the routes of `lanelet2_route_planning`). Their `s` is a multiple of the sampling distance of the distance driven by the vehicle, so that elements of consecutive routes coincide. Each element contains the lanes of the edge that the vehicle class may use, left to right, with reference pose on the lane center line, lane boundaries (crossing allowed according to SUMO's lane change permissions), speed limit and the following lane. Within junctions, it contains only the lane the vehicle takes through the junction.
+- **Regulatory elements**: at each junction, in the last element before the stop line, from the state of the link the vehicle takes: traffic lights (movement allowed on green, restricted otherwise, valid until the next switch of the traffic light in ROS time), right of way (major links), yield (minor links, equal priority, zipper) and stop. The positions of signals and signs are not known in SUMO and therefore left empty.
+- **Turn signals**: left or right on the suggested lane within 30 m before and through junctions where the vehicle turns.
+- **Indices**: `current_route_element_idx` is the element right before the vehicle. `starting_route_element_idx` and `destination_route_element_idx` are invalid (`INVALID_ROUTE_ELEMENT_IDX`) unless the vehicle's spawn point or the end of its SUMO route lie within the window, which is rare as the route is extended continuously.
+
+The geometry is the one of the SUMO network, in which the vehicles drive, so routes and object lists match. Networks imported from OpenStreetMap may deviate from HD maps such as the Lanelet2 maps, and may contain geometry artifacts (e.g. junction lanes that briefly lead backwards), which the routes reproduce.
 
 ### `manual_control`
 

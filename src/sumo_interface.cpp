@@ -116,6 +116,23 @@ bool isSet(const rclcpp::ParameterValue &value) {
   return value.get_type() != rclcpp::ParameterType::PARAMETER_NOT_SET;
 }
 
+/// Declares and loads a numeric parameter that may also be given as integer, e.g. 0 instead of 0.0
+double declareAndLoadNumber(rclcpp::Node &node, const std::string &name, double default_value,
+                            const std::string &description) {
+  rcl_interfaces::msg::ParameterDescriptor descriptor;
+  descriptor.description = description;
+  descriptor.dynamic_typing = true;
+  const auto value = node.declare_parameter(name, rclcpp::ParameterValue(default_value), descriptor);
+  try {
+    const double number = toNumber(value, name).value_or(default_value);
+    RCLCPP_INFO(node.get_logger(), "Loaded parameter '%s': %g", name.c_str(), number);
+    return number;
+  } catch (const std::invalid_argument &ex) {
+    RCLCPP_ERROR(node.get_logger(), "%s, using %g", ex.what(), default_value);
+    return default_value;
+  }
+}
+
 }  // namespace
 
 
@@ -173,6 +190,37 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
   this->declareAndLoadParameter("visualize_object_list_sources", visualize_object_list_sources_,
                                 "draw the object list sources and their perception regions in the SUMO GUI", false);
   loadObjectListSources();
+
+  // Routes of the connected vehicles
+  this->declareAndLoadParameter("connected_vehicle_routes.enabled", enable_connected_vehicle_routes_,
+                                "publish the routes of the connected vehicles", false);
+  const RouteConfig default_route_config;
+  connected_vehicle_route_frequency_ = declareAndLoadNumber(*this, "connected_vehicle_routes.frequency", 10.0,
+                                                            "maximum frequency of the routes in Hz, limited by objects_frequency");
+  route_config_.sampling_distance = declareAndLoadNumber(*this, "connected_vehicle_routes.sampling_distance",
+                                                         default_route_config.sampling_distance,
+                                                         "distance between route elements in m");
+  route_config_.length_ahead = declareAndLoadNumber(*this, "connected_vehicle_routes.length_ahead",
+                                                    default_route_config.length_ahead,
+                                                    "length of the routes ahead of the vehicles in m");
+  route_config_.length_behind = declareAndLoadNumber(*this, "connected_vehicle_routes.length_behind",
+                                                     default_route_config.length_behind,
+                                                     "length of the routes behind the vehicles in m");
+  if (connected_vehicle_route_frequency_ <= 0.0) {
+    RCLCPP_ERROR(this->get_logger(), "connected_vehicle_routes.frequency must be positive, using 10 Hz");
+    connected_vehicle_route_frequency_ = 10.0;
+  }
+  if (route_config_.sampling_distance <= 0.0) {
+    RCLCPP_ERROR(this->get_logger(), "connected_vehicle_routes.sampling_distance must be positive, using %.1f m",
+                 default_route_config.sampling_distance);
+    route_config_.sampling_distance = default_route_config.sampling_distance;
+  }
+  if (route_config_.length_ahead < 0.0 || route_config_.length_behind < 0.0) {
+    RCLCPP_ERROR(this->get_logger(), "connected_vehicle_routes.length_ahead and length_behind must not be negative, "
+                 "using %.1f m and %.1f m", default_route_config.length_ahead, default_route_config.length_behind);
+    route_config_.length_ahead = default_route_config.length_ahead;
+    route_config_.length_behind = default_route_config.length_behind;
+  }
 
   // Initialize ego control state
   automated_control_command_.speed = std::max(0.0, ego_spawn_speed_);
@@ -1179,6 +1227,12 @@ void SumoInterface::setupObjectListSources() {
       RCLCPP_INFO(this->get_logger(), "Connected vehicle '%s' (station ID %u, spawn at SUMO XY (%.2f, %.2f), yaw "
                   "%.1f deg) publishes its object list to '%s'", source->name.c_str(), source->station_id, pose.x,
                   pose.y, configured.yaw, source->object_list_pub->get_topic_name());
+      if (enable_connected_vehicle_routes_) {
+        source->route_pub = this->create_publisher<route_planning_msgs::msg::Route>("~/" + source->name + "/route", 10);
+        if (!route_builder_) route_builder_ = std::make_unique<ConnectedVehicleRouteBuilder>(route_config_);
+        RCLCPP_INFO(this->get_logger(), "Connected vehicle '%s' publishes its route to '%s'", source->name.c_str(),
+                    source->route_pub->get_topic_name());
+      }
     } else {
       source->available = true;
       source->pose_in_map = pose;
@@ -1199,28 +1253,42 @@ void SumoInterface::setupObjectListSources() {
     ++source;
   }
 
-  // Destinations of the connected vehicles: edges with a lane that allows the vehicle class of their type
+  // Destinations of the connected vehicles: the largest set of edges usable by the vehicle class of their type that all
+  // reach each other. Routes between them never leave this set, so a connected vehicle never drives into a part of the
+  // network it cannot leave (roads leaving the map, areas connected only one-way), where its route could not be extended.
   for (const auto &source : object_list_sources_) {
     if (source.type != ObjectListSource::Type::VEHICLE || connected_vehicle_destinations_.count(source.vehicle_type)) continue;
     const std::string vehicle_class = libsumo::VehicleType::getVehicleClass(source.vehicle_type);
-    auto &destinations = connected_vehicle_destinations_[source.vehicle_type];
+    const auto allows_class = [&vehicle_class](const std::string &lane_id) {
+      const auto allowed = libsumo::Lane::getAllowed(lane_id);  // empty if all classes are allowed
+      const auto disallowed = libsumo::Lane::getDisallowed(lane_id);
+      return allowed.empty() ? std::find(disallowed.begin(), disallowed.end(), vehicle_class) == disallowed.end()
+                             : std::find(allowed.begin(), allowed.end(), vehicle_class) != allowed.end();
+    };
+    std::map<std::string, std::vector<std::string>> successors;  // edges usable by the class and where it can go next
     for (const auto &edge : libsumo::Edge::getIDList()) {
       if (utils::isInternalEdge(edge)) continue;
+      bool usable = false;
+      std::vector<std::string> next_edges;
       for (int lane = 0; lane < libsumo::Edge::getLaneNumber(edge); ++lane) {
         const std::string lane_id = edge + "_" + std::to_string(lane);
-        const auto allowed = libsumo::Lane::getAllowed(lane_id);  // empty if all classes are allowed
-        const auto disallowed = libsumo::Lane::getDisallowed(lane_id);
-        const bool lane_allows_class =
-          allowed.empty() ? std::find(disallowed.begin(), disallowed.end(), vehicle_class) == disallowed.end()
-                          : std::find(allowed.begin(), allowed.end(), vehicle_class) != allowed.end();
-        if (lane_allows_class) {
-          destinations.push_back(edge);
-          break;
+        if (!allows_class(lane_id)) continue;
+        usable = true;
+        for (const auto &link : libsumo::Lane::getLinks(lane_id)) {
+          if (allows_class(link.approachedLane) && (link.approachedInternal.empty() || allows_class(link.approachedInternal))) {
+            next_edges.push_back(libsumo::Lane::getEdgeID(link.approachedLane));
+          }
         }
       }
+      if (usable) successors.emplace(edge, std::move(next_edges));
     }
-    RCLCPP_INFO(this->get_logger(), "%zu destination edges for connected vehicles of type '%s' (class '%s')",
-                destinations.size(), source.vehicle_type.c_str(), vehicle_class.c_str());
+    auto &destinations = connected_vehicle_destinations_[source.vehicle_type];
+    destinations = largestStronglyConnectedComponent(successors);
+    RCLCPP_INFO(this->get_logger(),
+                "%zu destination edges for connected vehicles of type '%s' (class '%s'): the largest part of the network "
+                "in which all edges reach each other, excluding %zu edges usable by the class",
+                destinations.size(), source.vehicle_type.c_str(), vehicle_class.c_str(),
+                successors.size() - destinations.size());
   }
 }
 
@@ -1248,9 +1316,10 @@ void SumoInterface::updateConnectedVehicles() {
       }
       try {
         if (!extendConnectedVehicleRoute(source.name, connected_vehicle_destinations_[source.vehicle_type],
-                                         connected_vehicle_rng_)) {
+                                         connected_vehicle_rng_, requiredRouteLengthAhead(route_config_))) {
           RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
-                               "No reachable destination found to extend the route of connected vehicle '%s'",
+                               "No reachable destination found to extend the route of connected vehicle '%s'; is its "
+                               "spawn pose in a part of the network from which the destinations cannot be reached?",
                                source.name.c_str());
         }
       } catch (const libsumo::TraCIException &ex) {
@@ -1298,6 +1367,7 @@ void SumoInterface::publishObjectListSources(const std::vector<VehicleSnapshot> 
                                                                  source.pose_in_map.y, source.pose_in_map.yaw);
       tf_broadcaster_->sendTransform(transform);
       if (etsi_tf_buffer_) etsi_tf_buffer_->setTransform(transform, this->get_name());
+      publishConnectedVehicleRoute(source, rostime);
     }
 
     perception_msgs::msg::ObjectList object_list;
@@ -1322,6 +1392,22 @@ void SumoInterface::publishObjectListSources(const std::vector<VehicleSnapshot> 
                  source.station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM");
       publishCam(createConnectedVehicleData(source, rostime), source.cam_pub, "data of '" + source.name + "' to CAM");
     }
+  }
+}
+
+void SumoInterface::publishConnectedVehicleRoute(ObjectListSource &source, const builtin_interfaces::msg::Time &rostime) {
+  if (!source.route_pub || !route_builder_) return;
+  const double time = rclcpp::Time(rostime).seconds();
+  constexpr double TOLERANCE = 1e-3;  // s, for object list cycles that match the route period
+  if (source.last_route_time && time - *source.last_route_time < 1.0 / connected_vehicle_route_frequency_ - TOLERANCE) {
+    return;
+  }
+  try {
+    source.route_pub->publish(route_builder_->build(source.name, rostime, clock_offset_));
+    source.last_route_time = time;
+  } catch (const std::exception &ex) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
+                         "Cannot build the route of connected vehicle '%s': %s", source.name.c_str(), ex.what());
   }
 }
 

@@ -14,6 +14,7 @@ find_package(GeographicLib REQUIRED)
 find_package(perception_msgs REQUIRED)
 find_package(perception_msgs_utils REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(route_planning_msgs REQUIRED)
 find_package(ackermann_msgs REQUIRED)
 find_package(etsi_its_cam_msgs REQUIRED)
 find_package(etsi_its_cpm_ts_msgs REQUIRED)
@@ -31,6 +32,7 @@ find_package(SDL2_ttf REQUIRED)
 set(TARGET_NAME sumo_interface)
 
 add_executable(${TARGET_NAME}
+  src/connected_vehicle_route.cpp
   src/object_list_source.cpp
   src/sumo_interface.cpp
   src/utils.cpp
@@ -61,6 +63,7 @@ ament_target_dependencies(${TARGET_NAME}
   rclcpp
   perception_msgs
   perception_msgs_utils
+  route_planning_msgs
   sensor_msgs
   std_msgs
   tf2
@@ -111,7 +114,9 @@ install(DIRECTORY config
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(${TARGET_NAME}_test
+    test/test_connected_vehicle_route.cpp
     test/test_object_list_source.cpp
+    src/connected_vehicle_route.cpp
     src/object_list_source.cpp
     src/utils.cpp
   )
@@ -123,6 +128,7 @@ if(BUILD_TESTING)
     geometry_msgs
     perception_msgs
     rclcpp
+    route_planning_msgs
     tf2
   )
   target_link_libraries(${TARGET_NAME}_test

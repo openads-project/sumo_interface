@@ -129,23 +129,106 @@ bool spawnConnectedVehicle(const ObjectListSource &source, const rclcpp::Logger 
   return true;
 }
 
-bool extendConnectedVehicleRoute(const std::string &vehicle_id, const std::vector<std::string> &edges, std::mt19937 &rng) {
-  const auto route = libsumo::Vehicle::getRoute(vehicle_id);
-  const int route_index = libsumo::Vehicle::getRouteIndex(vehicle_id);
-  if (route_index < 0 || route_index + 2 < static_cast<int>(route.size()) || edges.empty()) {
-    return true;  // not inserted yet, or enough route ahead
+std::vector<std::string> largestStronglyConnectedComponent(
+  const std::map<std::string, std::vector<std::string>> &successors) {
+  std::vector<std::string> names;
+  std::map<std::string, int> index;
+  for (const auto &entry : successors) {
+    index.emplace(entry.first, static_cast<int>(names.size()));
+    names.push_back(entry.first);
+  }
+  const int n = static_cast<int>(names.size());
+  std::vector<std::vector<int>> forward(n), backward(n);
+  for (const auto &[name, next_names] : successors) {
+    const int node = index.at(name);
+    for (const auto &next_name : next_names) {
+      const auto next = index.find(next_name);
+      if (next == index.end()) continue;
+      forward[node].push_back(next->second);
+      backward[next->second].push_back(node);
+    }
   }
 
+  // Kosaraju: order the nodes by the time a depth-first search finishes them, then collect the components by searching
+  // the reversed graph from the nodes in reverse finishing order (iteratively, as the network may be large)
+  std::vector<int> finished;
+  finished.reserve(n);
+  std::vector<bool> visited(n, false);
+  for (int root = 0; root < n; ++root) {
+    if (visited[root]) continue;
+    visited[root] = true;
+    std::vector<std::pair<int, std::size_t>> stack{{root, 0}};  // node and index of its next successor to search
+    while (!stack.empty()) {
+      const int node = stack.back().first;
+      std::size_t &next = stack.back().second;
+      if (next < forward[node].size()) {
+        const int child = forward[node][next++];
+        if (!visited[child]) {
+          visited[child] = true;
+          stack.emplace_back(child, 0);
+        }
+      } else {
+        finished.push_back(node);
+        stack.pop_back();
+      }
+    }
+  }
+  std::vector<int> component(n, -1);
+  std::vector<int> sizes;
+  for (auto root = finished.rbegin(); root != finished.rend(); ++root) {
+    if (component[*root] >= 0) continue;
+    const int id = static_cast<int>(sizes.size());
+    sizes.push_back(0);
+    component[*root] = id;
+    std::vector<int> stack{*root};
+    while (!stack.empty()) {
+      const int node = stack.back();
+      stack.pop_back();
+      ++sizes[id];
+      for (const int previous : backward[node]) {
+        if (component[previous] < 0) {
+          component[previous] = id;
+          stack.push_back(previous);
+        }
+      }
+    }
+  }
+  if (sizes.empty()) return {};
+
+  const int largest = static_cast<int>(std::max_element(sizes.begin(), sizes.end()) - sizes.begin());
+  std::vector<std::string> result;
+  for (int node = 0; node < n; ++node) {
+    if (component[node] == largest) result.push_back(names[node]);
+  }
+  return result;
+}
+
+bool extendConnectedVehicleRoute(const std::string &vehicle_id, const std::vector<std::string> &edges, std::mt19937 &rng,
+                                 double min_length_ahead) {
+  if (edges.empty() || libsumo::Vehicle::getRouteIndex(vehicle_id) < 0) return true;  // not inserted yet
+
   constexpr int MAX_ATTEMPTS = 20;
+  const std::string vehicle_type = libsumo::Vehicle::getTypeID(vehicle_id);
   std::uniform_int_distribution<std::size_t> pick(0, edges.size() - 1);
   for (int attempt = 0; attempt < MAX_ATTEMPTS; ++attempt) {
+    const auto route = libsumo::Vehicle::getRoute(vehicle_id);
+    const int route_index = libsumo::Vehicle::getRouteIndex(vehicle_id);
+    const std::string &last_edge = route.back();
+    const double length_ahead =
+      libsumo::Vehicle::getDrivingDistance(vehicle_id, last_edge, libsumo::Lane::getLength(last_edge + "_0"));
+    if (length_ahead != libsumo::INVALID_DOUBLE_VALUE && length_ahead >= min_length_ahead) return true;
+
+    // Append the route from the end of the current route to a random destination
     const std::string &target = edges[pick(rng)];
     if (std::find(route.begin() + route_index, route.end(), target) != route.end()) continue;
+    const auto extension = libsumo::Simulation::findRoute(last_edge, target, vehicle_type);
+    if (extension.edges.size() < 2) continue;  // not reachable
+    std::vector<std::string> extended(route.begin() + route_index, route.end());
+    extended.insert(extended.end(), extension.edges.begin() + 1, extension.edges.end());
     try {
-      libsumo::Vehicle::changeTarget(vehicle_id, target);
-      return true;
-    } catch (const std::exception &) {
-      // target not reachable from the current edge, try another one
+      libsumo::Vehicle::setRoute(vehicle_id, extended);
+    } catch (const libsumo::TraCIException &) {
+      // try another destination
     }
   }
   return false;

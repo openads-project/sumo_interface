@@ -50,6 +50,12 @@
     # Object list sources: roadside units (rsu) and connected vehicles (vehicle) that publish the SUMO vehicles within
     # their perception region on ~/<name>/object_list (in frame <name>) and as CPM; connected vehicles also send a CAM.
     visualize_object_list_sources: true  # draws the roadside units and all perception regions in the SUMO GUI
+    connected_vehicle_routes:            # planned routes of the connected vehicles on ~/<name>/route, in sumo_map
+      enabled: true
+      frequency: 10.0                    # maximum frequency in Hz, at most objects_frequency
+      sampling_distance: 1.0             # distance between route elements in m
+      length_ahead: 300.0                # route length ahead of the vehicle in m
+      length_behind: 20.0                # route length behind the vehicle in m
     # Uncomment to use; ROS parameter files do not allow an empty list.
     # object_list_sources: ["rsu1", "connected1"]
     # object_list_source_params:
