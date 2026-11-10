@@ -23,7 +23,6 @@ def generate_launch_description():
         DeclareLaunchArgument("manual_control_override_topic", default_value="/sumo/manual_control_override", description="topic name for manual control override"),
         DeclareLaunchArgument("map_info_topic", default_value="~/map_info", description="topic name for map information"),
         DeclareLaunchArgument("cpm_topic", default_value="~/cpm", description="topic name for published CPM of the object list"),
-        DeclareLaunchArgument("global_cpm_topic", default_value="~/global_cpm", description="topic name for published CPM of the global object list"),
         DeclareLaunchArgument("cam_topic", default_value="~/cam", description="topic name for published CAM of the ego data"),
     ]
 
@@ -52,7 +51,6 @@ def generate_launch_description():
         ("~/manual_control_override", LaunchConfiguration("manual_control_override_topic")),
         ("~/map_info", LaunchConfiguration("map_info_topic")),
         ("~/cpm", LaunchConfiguration("cpm_topic")),
-        ("~/global_cpm", LaunchConfiguration("global_cpm_topic")),
         ("~/cam", LaunchConfiguration("cam_topic")),
     ]
 

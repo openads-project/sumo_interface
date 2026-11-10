@@ -54,7 +54,6 @@ template <typename C> inline constexpr bool is_vector_v = is_vector<C>::value;
 constexpr double PUBLISH_FREQ_EPSILON = 1e-6;
 constexpr int THROTTLE_INTERVAL_MS = 2000;
 constexpr double EGO_STANDSTILL_THRESHOLD = 0.05;  // m/s threshold for standstill detection
-constexpr char GLOBAL_CPM_REFERENCE_FRAME[] = "sumo_net_center";  // only known to the ETSI ITS conversions
 
 /**
  * @brief SumoInterface class
@@ -134,14 +133,12 @@ class SumoInterface : public rclcpp::Node {
   void setupEtsiItsMessages();
 
   /**
-   * @brief Converts the object lists to CPMs and the ego data to a CAM and publishes them
+   * @brief Converts the ego vehicle's object list to a CPM and its ego data to a CAM and publishes them
    * @param obj_list ego-relative object list
-   * @param global_list global object list
-   * @param ego_data ego data, if the ego vehicle is available
+   * @param ego_data ego data
    */
-  void publishEtsiItsMessages(const perception_msgs::msg::ObjectList &obj_list,
-                              const perception_msgs::msg::ObjectList &global_list,
-                              const std::optional<perception_msgs::msg::EgoData> &ego_data);
+  void publishEgoEtsiItsMessages(const perception_msgs::msg::ObjectList &obj_list,
+                                 const perception_msgs::msg::EgoData &ego_data);
 
   /**
    * @brief Throws if the transform from a frame to the UTM frame of the ETSI ITS conversions is missing
@@ -303,7 +300,6 @@ class SumoInterface : public rclcpp::Node {
   rclcpp::Publisher<sensor_msgs::msg::NavSatFix>::SharedPtr gnss_pub_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr map_info_pub_;
   rclcpp::Publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>::SharedPtr cpm_pub_;
-  rclcpp::Publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>::SharedPtr global_cpm_pub_;
   rclcpp::Publisher<etsi_its_cam_msgs::msg::CAM>::SharedPtr cam_pub_;
 
   /**
@@ -347,7 +343,6 @@ class SumoInterface : public rclcpp::Node {
 
   // ETSI ITS message configuration and state
   bool enable_etsi_its_messages_ = true;
-  int global_cpm_station_id_ = 0;
   std::unique_ptr<tf2_ros::Buffer> etsi_tf_buffer_;
   utils::UtmCoordinates etsi_utm_origin_;  // origin of sumo_map, whose UTM zone is used for the conversions
   std::string etsi_utm_frame_;             // TF frame of that UTM zone

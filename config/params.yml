@@ -45,7 +45,6 @@
 
     # ETSI ITS messages (CPM from object lists, CAM from ego data)
     enable_etsi_its_messages: true  # requires the ROS time to be Unix time, see start_unix_time_stamp
-    global_cpm_station_id: 0        # station ID of the roadside unit sending the global CPM
 
     # Object list sources: roadside units (rsu) and connected vehicles (vehicle) that publish the SUMO vehicles within
     # their perception region on ~/<name>/object_list (in frame <name>) and as CPM; connected vehicles also send a CAM.

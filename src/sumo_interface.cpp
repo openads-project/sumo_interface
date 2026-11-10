@@ -183,8 +183,6 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
   // ETSI ITS message parameters
   this->declareAndLoadParameter("enable_etsi_its_messages", enable_etsi_its_messages_,
                                 "publish object lists as ETSI ITS CPMs and ego data as ETSI ITS CAM", false);
-  this->declareAndLoadParameter("global_cpm_station_id", global_cpm_station_id_,
-                                "ETSI ITS station ID of the roadside unit sending the global CPM", false);
 
   // Roadside units and connected vehicles publishing object lists
   this->declareAndLoadParameter("visualize_object_list_sources", visualize_object_list_sources_,
@@ -492,18 +490,6 @@ void SumoInterface::setupEtsiItsMessages() {
     etsi_tf_buffer_->setTransform(utils::computeTargetFrameTransform(this->now(), target_frame_config_), this->get_name(), true);
   }
 
-  // The global CPM is sent by a virtual roadside unit at the center of the SUMO network, as CPMs can only encode
-  // object positions within 1310.71 m of their reference position
-  const auto net_boundary = libsumo::Simulation::getNetBoundary().value;
-  geometry_msgs::msg::TransformStamped net_center;
-  net_center.header.frame_id = "sumo_map";
-  net_center.child_frame_id = GLOBAL_CPM_REFERENCE_FRAME;
-  net_center.transform.translation.x = 0.5 * (net_boundary.front().x + net_boundary.back().x);
-  net_center.transform.translation.y = 0.5 * (net_boundary.front().y + net_boundary.back().y);
-  etsi_tf_buffer_->setTransform(net_center, this->get_name(), true);
-
-  global_cpm_pub_ = this->create_publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>("~/global_cpm", 10);
-  RCLCPP_INFO(this->get_logger(), "Publishing global CPM to '%s'", global_cpm_pub_->get_topic_name());
   if (enable_ego_vehicle_) {
     cpm_pub_ = this->create_publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>("~/cpm", 10);
     RCLCPP_INFO(this->get_logger(), "Publishing CPM to '%s'", cpm_pub_->get_topic_name());
@@ -906,8 +892,8 @@ void SumoInterface::publishObjectLists(builtin_interfaces::msg::Time rostime) {
   }
   const auto ego_data = publishEgoData(rostime);
 
-  if (enable_etsi_its_messages_) {
-    publishEtsiItsMessages(obj_list, global_list, ego_data);
+  if (enable_etsi_its_messages_ && ego_data) {
+    publishEgoEtsiItsMessages(obj_list, *ego_data);
   }
 
   publishObjectListSources(vehicles, rostime);
@@ -1010,25 +996,18 @@ std::optional<perception_msgs::msg::EgoData> SumoInterface::publishEgoData(const
   return ego_msg;
 }
 
-void SumoInterface::publishEtsiItsMessages(const perception_msgs::msg::ObjectList &obj_list,
-                                           const perception_msgs::msg::ObjectList &global_list,
-                                           const std::optional<perception_msgs::msg::EgoData> &ego_data) {
-  publishCpm(global_list, etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_RSU_CONTAINER,
-             static_cast<uint32_t>(global_cpm_station_id_), GLOBAL_CPM_REFERENCE_FRAME, global_cpm_pub_,
-             "global object list to CPM");
-
+void SumoInterface::publishEgoEtsiItsMessages(const perception_msgs::msg::ObjectList &obj_list,
+                                              const perception_msgs::msg::EgoData &ego_data) {
   // The ego-relative object list is perceived by the ego vehicle, which also sends the CAM
-  if (!ego_data) return;
-
   etsi_tf_buffer_->setTransform(
-    utils::computeEgoVehicleTransform(global_list.header.stamp, ego_pose_x_, ego_pose_y_, ego_pose_yaw_),
+    utils::computeEgoVehicleTransform(ego_data.header.stamp, ego_pose_x_, ego_pose_y_, ego_pose_yaw_),
     this->get_name());
   // Truncated to the 32 bit ETSI ITS station ID, as done in egodata2cam
-  const auto ego_station_id = static_cast<uint32_t>(ego_data->vehicle_id);
+  const auto ego_station_id = static_cast<uint32_t>(ego_data.vehicle_id);
 
   publishCpm(obj_list, etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_VEHICLE_CONTAINER,
-             ego_station_id, ego_data->header.frame_id, cpm_pub_, "object list to CPM");
-  publishCam(*ego_data, cam_pub_, "ego data to CAM");
+             ego_station_id, ego_data.header.frame_id, cpm_pub_, "object list to CPM");
+  publishCam(ego_data, cam_pub_, "ego data to CAM");
 }
 
 void SumoInterface::requireEtsiTransform(const std::string &frame_id, const builtin_interfaces::msg::Time &stamp) const {
@@ -1090,8 +1069,7 @@ ObjectListSource SumoInterface::loadObjectListSource(const std::string &name) {
   if (!isValidSourceName(name)) {
     throw std::invalid_argument("names must start with a letter and contain only letters, digits and underscores");
   }
-  if (name == "sumo_map" || name == "ego_vehicle" || name == "gnss" || name == GLOBAL_CPM_REFERENCE_FRAME ||
-      name == ego_vehicle_id_ || name == target_frame_id_ || name.rfind("utm_", 0) == 0) {
+  if (name == "sumo_map" || name == "ego_vehicle" || name == "gnss" || name == ego_vehicle_id_ || name == target_frame_id_ || name.rfind("utm_", 0) == 0) {
     throw std::invalid_argument("the name is reserved for another frame or vehicle");
   }
   if (std::any_of(object_list_sources_.begin(), object_list_sources_.end(),

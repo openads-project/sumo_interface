@@ -20,7 +20,6 @@ flowchart LR
     NODE -->|~/map_info| P5:::hidden
     NODE -->|/clock| P6:::hidden
     NODE -->|~/cpm| P7:::hidden
-    NODE -->|~/global_cpm| P8:::hidden
     NODE -->|~/cam| P9:::hidden
     NODE -->|~/#lt;source#gt;/object_list| P10:::hidden
     NODE -->|~/#lt;source#gt;/cpm| P11:::hidden
@@ -49,7 +48,6 @@ flowchart LR
 | `~/map_info` | `std_msgs/msg/String` | Name of the loaded SUMO map (latched) |
 | `/clock` | `rosgraph_msgs/msg/Clock` | Simulation clock (SUMO time shifted by `start_unix_time_stamp`) |
 | `~/cpm` | `etsi_its_cpm_ts_msgs/msg/CollectivePerceptionMessage` | `~/object_list` as CPM sent by the ego vehicle (only published if `enable_etsi_its_messages` and `enable_ego_vehicle` are true) |
-| `~/global_cpm` | `etsi_its_cpm_ts_msgs/msg/CollectivePerceptionMessage` | `~/global_object_list` as CPM sent by a virtual roadside unit at the center of the SUMO network (only published if `enable_etsi_its_messages` is true) |
 | `~/cam` | `etsi_its_cam_msgs/msg/CAM` | `~/ego_data` as CAM (only published if `enable_etsi_its_messages` and `enable_ego_vehicle` are true) |
 | `~/<source>/object_list` | `perception_msgs/msg/ObjectList` | SUMO vehicles within the perception region of an [object list source](#object-list-sources), in frame `<source>` |
 | `~/<source>/cpm` | `etsi_its_cpm_ts_msgs/msg/CollectivePerceptionMessage` | `~/<source>/object_list` as CPM (only published if `enable_etsi_its_messages` is true) |
@@ -90,7 +88,6 @@ flowchart LR
 | `target_frame_utm_northp` | `bool` | `true` | Target frame UTM north/south hemisphere |
 | `target_frame_fov_radius` | `double` | `-1.0` | Radius in meters for target-frame FoV object list publishing (<= 0 disables) |
 | `enable_etsi_its_messages` | `bool` | `true` | Publish object lists as ETSI ITS CPMs and ego data as ETSI ITS CAM (requires Unix time, see `start_unix_time_stamp`) |
-| `global_cpm_station_id` | `int` | `0` | ETSI ITS station ID of the roadside unit sending the global CPM |
 | `visualize_object_list_sources` | `bool` | `true` | Draw the roadside units and the perception regions of all [object list sources](#object-list-sources) in the SUMO GUI |
 | `object_list_sources` | `string[]` | unset | Names of the [object list sources](#object-list-sources); each is configured under `object_list_source_params.<name>` |
 | `object_list_source_params.<name>.type` | `string` | | `rsu` (roadside unit) or `vehicle` (connected vehicle) |
@@ -213,7 +210,6 @@ SDL-based GUI for manually driving the ego vehicle (keyboard input).
 | `manual_control_override_topic` | `"/sumo/manual_control_override"` | topic name for manual control override |
 | `map_info_topic` | `"~/map_info"` | topic name for map information |
 | `cpm_topic` | `"~/cpm"` | topic name for published CPM of the object list |
-| `global_cpm_topic` | `"~/global_cpm"` | topic name for published CPM of the global object list |
 | `cam_topic` | `"~/cam"` | topic name for published CAM of the ego data |
 
 ### [`sumo_manual_control.launch.py`](launch/sumo_manual_control.launch.py)
