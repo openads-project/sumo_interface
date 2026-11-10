@@ -50,6 +50,7 @@
     # their perception region on ~/<name>/object_list (in frame <name>) and as CPM; connected vehicles also publish their
     # ego data and send it as CAM.
     visualize_object_list_sources: true  # draws the roadside units and all perception regions in the SUMO GUI
+    publish_perception_regions: false    # publishes the perception regions as polygons on ~/<name>/perception_region
     connected_vehicle_routes:            # planned routes of the connected vehicles on ~/<name>/route, in sumo_map
       enabled: true
       frequency: 10.0                    # maximum frequency in Hz, at most objects_frequency

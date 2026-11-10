@@ -9,6 +9,8 @@
 
 #include <etsi_its_cam_msgs/msg/cam.hpp>
 #include <etsi_its_cpm_ts_msgs/msg/collective_perception_message.hpp>
+#include <geometry_msgs/msg/polygon.hpp>
+#include <geometry_msgs/msg/polygon_stamped.hpp>
 #include <perception_msgs/msg/ego_data.hpp>
 #include <perception_msgs/msg/object_list.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -76,6 +78,11 @@ struct PerceptionRegion {
    * @brief Boundary of the region in the source frame; a circle is approximated by a regular polygon
    */
   std::vector<Point2D> outline() const;
+
+  /**
+   * @brief Boundary of the region in the source frame as ROS polygon (see outline)
+   */
+  geometry_msgs::msg::Polygon toPolygonMsg() const;
 };
 
 /**
@@ -109,6 +116,7 @@ struct ObjectListSource {
   rclcpp::Publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>::SharedPtr cpm_pub;
   rclcpp::Publisher<etsi_its_cam_msgs::msg::CAM>::SharedPtr cam_pub;  ///< connected vehicles only
   rclcpp::Publisher<perception_msgs::msg::EgoData>::SharedPtr ego_data_pub;  ///< connected vehicles only
+  rclcpp::Publisher<geometry_msgs::msg::PolygonStamped>::SharedPtr perception_region_pub;  ///< if enabled
   rclcpp::Publisher<route_planning_msgs::msg::Route>::SharedPtr route_pub;  ///< connected vehicles only
 };
 

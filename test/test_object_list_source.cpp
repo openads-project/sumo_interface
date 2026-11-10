@@ -71,6 +71,27 @@ TEST(PerceptionRegion, PolygonalOutlineIsPolygon) {
   }
 }
 
+TEST(PerceptionRegion, PolygonMsgMatchesOutline) {
+  PerceptionRegion polygonal;
+  polygonal.shape = PerceptionRegion::Shape::POLYGONAL;
+  polygonal.polygon_x = {-14.437, 25.474, 14.893, 14.893, 25.474, -14.437, -0.447, -0.447};
+  polygonal.polygon_y = {-36.705, -34.216, -2.832, 2.832, 36.705, 36.705, 2.832, -2.832};
+  PerceptionRegion circular;
+  circular.shape = PerceptionRegion::Shape::CIRCULAR;
+  circular.radius = 75.0;
+
+  for (const auto &region : {polygonal, circular}) {
+    const auto outline = region.outline();
+    const auto msg = region.toPolygonMsg();
+    ASSERT_EQ(msg.points.size(), outline.size());
+    for (std::size_t i = 0; i < outline.size(); ++i) {
+      EXPECT_NEAR(msg.points[i].x, outline[i].x, 1e-5);
+      EXPECT_NEAR(msg.points[i].y, outline[i].y, 1e-5);
+      EXPECT_EQ(msg.points[i].z, 0.0f);
+    }
+  }
+}
+
 TEST(PerceptionRegion, CircularIncludesBoundary) {
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::CIRCULAR;

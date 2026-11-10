@@ -25,6 +25,7 @@ flowchart LR
     NODE -->|~/#lt;source#gt;/cpm| P11:::hidden
     NODE -->|~/#lt;source#gt;/cam| P12:::hidden
     NODE -->|~/#lt;source#gt;/ego_data| P14:::hidden
+    NODE -->|~/#lt;source#gt;/perception_region| P15:::hidden
     NODE -->|~/#lt;source#gt;/route| P13:::hidden
     classDef hidden display: none;
 ```
@@ -52,6 +53,7 @@ flowchart LR
 | `~/cam` | `etsi_its_cam_msgs/msg/CAM` | `~/ego_data` as CAM (only published if `enable_etsi_its_messages` and `enable_ego_vehicle` are true) |
 | `~/<source>/object_list` | `perception_msgs/msg/ObjectList` | SUMO vehicles within the perception region of an [object list source](#object-list-sources), in frame `<source>` |
 | `~/<source>/cpm` | `etsi_its_cpm_ts_msgs/msg/CollectivePerceptionMessage` | `~/<source>/object_list` as CPM (only published if `enable_etsi_its_messages` is true) |
+| `~/<source>/perception_region` | `geometry_msgs/msg/PolygonStamped` | Perception region of an object list source in frame `<source>`, with each object list; circles as polygon with 72 nodes (only published if `publish_perception_regions` is true) |
 | `~/<source>/ego_data` | `perception_msgs/msg/EgoData` | Ego data of a connected vehicle source in frame `<source>`, like `~/ego_data` of the ego vehicle |
 | `~/<source>/cam` | `etsi_its_cam_msgs/msg/CAM` | `~/<source>/ego_data` of a connected vehicle source as CAM (only published if `enable_etsi_its_messages` is true) |
 | `~/<source>/route` | `route_planning_msgs/msg/Route` | Planned route of a connected vehicle source in frame `sumo_map` (only published if `connected_vehicle_routes.enabled` is true), see [Connected Vehicle Routes](#connected-vehicle-routes) |
@@ -91,6 +93,7 @@ flowchart LR
 | `target_frame_fov_radius` | `double` | `-1.0` | Radius in meters for target-frame FoV object list publishing (<= 0 disables) |
 | `enable_etsi_its_messages` | `bool` | `true` | Publish object lists as ETSI ITS CPMs and ego data as ETSI ITS CAM (requires Unix time, see `start_unix_time_stamp`) |
 | `visualize_object_list_sources` | `bool` | `true` | Draw the roadside units and the perception regions of all [object list sources](#object-list-sources) in the SUMO GUI |
+| `publish_perception_regions` | `bool` | `false` | Publish the perception region of each [object list source](#object-list-sources) on `~/<source>/perception_region` |
 | `object_list_sources` | `string[]` | unset | Names of the [object list sources](#object-list-sources); each is configured under `object_list_source_params.<name>` |
 | `object_list_source_params.<name>.type` | `string` | | `rsu` (roadside unit) or `vehicle` (connected vehicle) |
 | `object_list_source_params.<name>.pose.latitude` / `.longitude` | `double` | | WGS84 position of the roadside unit or spawn position of the connected vehicle in degrees |
@@ -114,6 +117,7 @@ In addition to the ego vehicle, roadside units and connected vehicles can publis
 - **Roadside units** (`type: rsu`) are placed at `pose`. A static transform `sumo_map` → `<name>` is published on `/tf_static`.
 - **Connected vehicles** (`type: vehicle`) are spawned at `pose` and driven by SUMO on random routes. Their destinations are the edges of the largest part of the network in which all edges reach each other, so they never drive into roads leaving the map or areas connected only one-way. Their SUMO route is extended to further random destinations while less than `connected_vehicle_routes.length_ahead` + 200 m of it are ahead, so they keep driving and keep their plan. If one leaves the network anyway, e.g. because `pose` lies outside that part, it is respawned at `pose`. The dynamic transform `sumo_map` → `<name>` is published on `/tf` with each object list; its origin is SUMO's vehicle position, the center of the front bumper. Connected vehicles are blue in the SUMO GUI.
 - **Perception region**: configure exactly one shape in the source frame (x forward, y left). Either use `perception_region_shape.circular.radius`, or `perception_region_shape.polygonal.polygon.x/y`, like in the CPM generation of the real RITA roadside units. Polygons may be non-convex.
+- **ROS**: if `publish_perception_regions` is true, each source publishes its perception region as `geometry_msgs/PolygonStamped` on `~/<name>/perception_region`, in frame `<name>` and with the stamp of its object list, e.g. for display in RViz. A circular region is approximated by a regular polygon with 72 nodes.
 - **SUMO GUI**: if `visualize_object_list_sources` is true, each roadside unit is shown as an orange marker with an arrow along the x axis of its frame. Each perception region is drawn as a translucent area below the roads, with an outline above the roads where it crosses them. Connected vehicles carry their perception region in blue. The shapes have the type `object_list_source`; the region of a source is the polygon `<name>_perception_region`.
 - **Output**: `~/<name>/object_list` in frame `<name>`, with the station ID as `sensor_id` of each object. If `enable_etsi_its_messages` is true, the node also publishes `~/<name>/cpm`, from an originating RSU or vehicle container. Connected vehicles additionally publish their ego data on `~/<name>/ego_data` (in frame `<name>`, also if `enable_etsi_its_messages` is false), as CAM on `~/<name>/cam` and, if `connected_vehicle_routes.enabled` is true, their planned route on `~/<name>/route` (see [Connected Vehicle Routes](#connected-vehicle-routes)). CAM and CPMs of a source share its station ID.
 - **Names** must start with a letter and contain only letters, digits and underscores. They must not collide with other frames (`sumo_map`, `ego_vehicle`, `gnss`, `utm_*`, the target frame) or with SUMO vehicle IDs. The source list cannot be set to an empty list in a parameter file; omit it instead.

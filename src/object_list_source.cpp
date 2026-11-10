@@ -103,6 +103,17 @@ std::vector<Point2D> PerceptionRegion::outline() const {
   return points;
 }
 
+geometry_msgs::msg::Polygon PerceptionRegion::toPolygonMsg() const {
+  geometry_msgs::msg::Polygon polygon;
+  for (const auto &point : outline()) {
+    geometry_msgs::msg::Point32 node;
+    node.x = static_cast<float>(point.x);
+    node.y = static_cast<float>(point.y);
+    polygon.points.push_back(node);
+  }
+  return polygon;
+}
+
 bool isValidSourceName(const std::string &name) {
   static const std::regex valid_name("[A-Za-z][A-Za-z0-9_]*");
   return std::regex_match(name, valid_name);

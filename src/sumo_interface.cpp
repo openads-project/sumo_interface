@@ -187,6 +187,8 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
   // Roadside units and connected vehicles publishing object lists
   this->declareAndLoadParameter("visualize_object_list_sources", visualize_object_list_sources_,
                                 "draw the object list sources and their perception regions in the SUMO GUI", false);
+  this->declareAndLoadParameter("publish_perception_regions", publish_perception_regions_,
+                                "publish the perception regions of the object list sources as polygons", false);
   loadObjectListSources();
 
   // Routes of the connected vehicles
@@ -1200,6 +1202,12 @@ void SumoInterface::setupObjectListSources() {
     }
 
     source->object_list_pub = this->create_publisher<perception_msgs::msg::ObjectList>("~/" + source->name + "/object_list", 10);
+    if (publish_perception_regions_) {
+      source->perception_region_pub = this->create_publisher<geometry_msgs::msg::PolygonStamped>(
+        "~/" + source->name + "/perception_region", 10);
+      RCLCPP_INFO(this->get_logger(), "Object list source '%s' publishes its perception region to '%s'",
+                  source->name.c_str(), source->perception_region_pub->get_topic_name());
+    }
     if (is_vehicle) {
       // Spawned by updateConnectedVehicles, which also respawns the vehicle if it leaves the network
       RCLCPP_INFO(this->get_logger(), "Connected vehicle '%s' (station ID %u, spawn at SUMO XY (%.2f, %.2f), yaw "
@@ -1363,6 +1371,13 @@ void SumoInterface::publishObjectListSources(const std::vector<VehicleSnapshot> 
       object_list.objects.push_back(std::move(object));
     }
     source.object_list_pub->publish(object_list);
+    if (source.perception_region_pub) {
+      // In the source frame with the stamp of the object list, so that it moves along with a connected vehicle via TF
+      geometry_msgs::msg::PolygonStamped region;
+      region.header = object_list.header;
+      region.polygon = source.perception_region.toPolygonMsg();
+      source.perception_region_pub->publish(region);
+    }
 
     if (source.type == ObjectListSource::Type::RSU) {
       if (!enable_etsi_its_messages_) continue;

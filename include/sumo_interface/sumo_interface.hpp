@@ -353,6 +353,7 @@ class SumoInterface : public rclcpp::Node {
   // Object list sources
   std::vector<ObjectListSource> object_list_sources_;
   bool visualize_object_list_sources_ = true;  // draw the sources and their perception regions in the SUMO GUI
+  bool publish_perception_regions_ = false;    // publish the perception regions on ~/<name>/perception_region
   std::map<std::string, std::vector<std::string>> connected_vehicle_destinations_;  // candidate destination edges per vehicle type
   std::mt19937 connected_vehicle_rng_{42};                   // fixed seed for reproducible routes
   std::vector<int64_t> connected_vehicle_color_{0, 120, 255, 255};  // RGBA, to tell them apart in the SUMO GUI
