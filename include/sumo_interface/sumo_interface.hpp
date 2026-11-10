@@ -220,6 +220,9 @@ class SumoInterface : public rclcpp::Node {
    */
   void publishConnectedVehicleRoute(ObjectListSource &source, const builtin_interfaces::msg::Time &rostime);
 
+  /**
+   * @brief Ego data of a connected vehicle in its own frame, published on ~/<name>/ego_data and sent as its CAM
+   */
   perception_msgs::msg::EgoData createConnectedVehicleData(const ObjectListSource &source,
                                                            const builtin_interfaces::msg::Time &rostime) const;
 

@@ -1205,6 +1205,9 @@ void SumoInterface::setupObjectListSources() {
       RCLCPP_INFO(this->get_logger(), "Connected vehicle '%s' (station ID %u, spawn at SUMO XY (%.2f, %.2f), yaw "
                   "%.1f deg) publishes its object list to '%s'", source->name.c_str(), source->station_id, pose.x,
                   pose.y, configured.yaw, source->object_list_pub->get_topic_name());
+      source->ego_data_pub = this->create_publisher<perception_msgs::msg::EgoData>("~/" + source->name + "/ego_data", 10);
+      RCLCPP_INFO(this->get_logger(), "Connected vehicle '%s' publishes its ego data to '%s'", source->name.c_str(),
+                  source->ego_data_pub->get_topic_name());
       if (enable_connected_vehicle_routes_) {
         source->route_pub = this->create_publisher<route_planning_msgs::msg::Route>("~/" + source->name + "/route", 10);
         if (!route_builder_) route_builder_ = std::make_unique<ConnectedVehicleRouteBuilder>(route_config_);
@@ -1361,14 +1364,18 @@ void SumoInterface::publishObjectListSources(const std::vector<VehicleSnapshot> 
     }
     source.object_list_pub->publish(object_list);
 
-    if (!enable_etsi_its_messages_) continue;
     if (source.type == ObjectListSource::Type::RSU) {
+      if (!enable_etsi_its_messages_) continue;
       publishCpm(object_list, etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_RSU_CONTAINER,
                  source.station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM");
     } else {
+      // Like the ego vehicle, a connected vehicle publishes its ego data and sends it as CAM
+      const auto ego_data = createConnectedVehicleData(source, rostime);
+      source.ego_data_pub->publish(ego_data);
+      if (!enable_etsi_its_messages_) continue;
       publishCpm(object_list, etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_VEHICLE_CONTAINER,
                  source.station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM");
-      publishCam(createConnectedVehicleData(source, rostime), source.cam_pub, "data of '" + source.name + "' to CAM");
+      publishCam(ego_data, source.cam_pub, "ego data of '" + source.name + "' to CAM");
     }
   }
 }
@@ -1408,6 +1415,8 @@ perception_msgs::msg::EgoData SumoInterface::createConnectedVehicleData(const Ob
   perception_msgs::object_access::setAccLon(data.state, libsumo::Vehicle::getAcceleration(source.name));
   perception_msgs::object_access::setYawRate(data.state, source.yaw_rate);
   perception_msgs::object_access::setStandstill(data, speed <= EGO_STANDSTILL_THRESHOLD);
+  // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
+  perception_msgs::object_access::setPitch(data.state, -libsumo::Vehicle::getSlope(source.name) * M_PI / 180.0);
 
   data.state.classifications.push_back(utils::classifySumoVehicleType(libsumo::Vehicle::getTypeID(source.name)));
   data.vehicle_id = source.station_id;  // becomes the station ID of the CAM

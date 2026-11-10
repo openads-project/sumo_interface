@@ -9,6 +9,7 @@
 
 #include <etsi_its_cam_msgs/msg/cam.hpp>
 #include <etsi_its_cpm_ts_msgs/msg/collective_perception_message.hpp>
+#include <perception_msgs/msg/ego_data.hpp>
 #include <perception_msgs/msg/object_list.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <route_planning_msgs/msg/route.hpp>
@@ -107,6 +108,7 @@ struct ObjectListSource {
   rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr object_list_pub;
   rclcpp::Publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>::SharedPtr cpm_pub;
   rclcpp::Publisher<etsi_its_cam_msgs::msg::CAM>::SharedPtr cam_pub;  ///< connected vehicles only
+  rclcpp::Publisher<perception_msgs::msg::EgoData>::SharedPtr ego_data_pub;  ///< connected vehicles only
   rclcpp::Publisher<route_planning_msgs::msg::Route>::SharedPtr route_pub;  ///< connected vehicles only
 };
 
