@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <random>
 #include <string>
@@ -10,6 +11,7 @@
 #include <etsi_its_cpm_ts_msgs/msg/collective_perception_message.hpp>
 #include <perception_msgs/msg/object_list.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <route_planning_msgs/msg/route.hpp>
 
 #include <sumo_interface/utils.hpp>
 
@@ -99,11 +101,13 @@ struct ObjectListSource {
   std::optional<double> last_pose_time;   ///< time of the last pose update in s
   double next_spawn_time = 0.0;           ///< simulation time of the next spawn attempt in s
   bool region_drawn = false;              ///< whether the perception region follows the vehicle in the SUMO GUI
+  std::optional<double> last_route_time;  ///< time of the last published route in s
 
   // Publishers
   rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr object_list_pub;
   rclcpp::Publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>::SharedPtr cpm_pub;
   rclcpp::Publisher<etsi_its_cam_msgs::msg::CAM>::SharedPtr cam_pub;  ///< connected vehicles only
+  rclcpp::Publisher<route_planning_msgs::msg::Route>::SharedPtr route_pub;  ///< connected vehicles only
 };
 
 /**
@@ -119,14 +123,30 @@ bool isValidSourceName(const std::string &name);
 bool spawnConnectedVehicle(const ObjectListSource &source, const rclcpp::Logger &logger);
 
 /**
- * @brief Extends the route of a connected vehicle to a random destination once it is on one of its last two edges
+ * @brief Largest set of nodes of a directed graph that all reach each other (largest strongly connected component)
+ *
+ * Used to choose the destinations of connected vehicles: routes between these edges never leave them, so a connected
+ * vehicle never ends up in a part of the network that it cannot leave, such as a road leaving the map.
+ *
+ * @param successors successors of each node; successors that are no key of the map are ignored
+ * @return the nodes of the component in ascending order; one of them if several are equally large, empty if the graph is
+ */
+std::vector<std::string> largestStronglyConnectedComponent(
+  const std::map<std::string, std::vector<std::string>> &successors);
+
+/**
+ * @brief Extends the route of a connected vehicle by routes to random destinations while it is shorter than required
+ *
+ * The planned route is kept and extended at its end, so that the vehicle keeps its plan.
  *
  * @param vehicle_id SUMO vehicle ID
  * @param edges candidate destination edges
- * @param rng random number generator for choosing the destination
+ * @param rng random number generator for choosing the destinations
+ * @param min_length_ahead length of the route ahead of the vehicle that is required in m
  * @return false if the route needed an extension but no reachable destination was found
  */
-bool extendConnectedVehicleRoute(const std::string &vehicle_id, const std::vector<std::string> &edges, std::mt19937 &rng);
+bool extendConnectedVehicleRoute(const std::string &vehicle_id, const std::vector<std::string> &edges, std::mt19937 &rng,
+                                 double min_length_ahead);
 
 /**
  * @brief Shows a roadside unit in the SUMO GUI: a marker at its position, an arrow along the x axis of its frame and

@@ -1,4 +1,7 @@
 #include <cmath>
+#include <map>
+#include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -6,6 +9,7 @@
 
 using sumo_interface::fromFrame;
 using sumo_interface::isValidSourceName;
+using sumo_interface::largestStronglyConnectedComponent;
 using sumo_interface::PerceptionRegion;
 using sumo_interface::Point2D;
 using sumo_interface::Pose2D;
@@ -110,4 +114,37 @@ TEST(SourceName, MustBeUsableAsFrameTopicAndVehicleId) {
   EXPECT_FALSE(isValidSourceName("1rsu"));
   EXPECT_FALSE(isValidSourceName("rsu-1"));
   EXPECT_FALSE(isValidSourceName("rsu/1"));
+}
+
+using Graph = std::map<std::string, std::vector<std::string>>;
+using Nodes = std::vector<std::string>;
+
+TEST(LargestStronglyConnectedComponent, ExcludesMapExitsAndOneWayAreas) {
+  // Ring road a-b-c-d with a one-way street into the loop x-y, which only paths (not in the graph) leave, and a road
+  // e-f leaving the map; s only leads into the ring
+  const Graph graph{{"a", {"b", "e"}}, {"b", {"c"}},  {"c", {"d", "x"}}, {"d", {"a"}}, {"e", {"f"}}, {"f", {}},
+                    {"x", {"y", "path"}}, {"y", {"x"}}, {"s", {"a"}}};
+  EXPECT_EQ(largestStronglyConnectedComponent(graph), (Nodes{"a", "b", "c", "d"}));
+}
+
+TEST(LargestStronglyConnectedComponent, IncludesTurnaroundsAndTwoWayStreets) {
+  // Two-way street a-b with turnarounds at its ends, connected two-way to the one-way loop c-d-e
+  const Graph graph{{"a", {"b", "-a"}}, {"-a", {"a"}}, {"b", {"-b", "c"}}, {"-b", {"-a", "b"}},
+                    {"c", {"d"}},       {"d", {"e"}},  {"e", {"c", "-b"}}};
+  EXPECT_EQ(largestStronglyConnectedComponent(graph), (Nodes{"-a", "-b", "a", "b", "c", "d", "e"}));
+}
+
+TEST(LargestStronglyConnectedComponent, ChoosesLargestComponent) {
+  const Graph graph{{"a", {"b"}}, {"b", {"a", "c"}}, {"c", {"d"}}, {"d", {"e"}}, {"e", {"c"}}};
+  EXPECT_EQ(largestStronglyConnectedComponent(graph), (Nodes{"c", "d", "e"}));
+}
+
+TEST(LargestStronglyConnectedComponent, HandlesLongChainsAndEmptyGraphs) {
+  Graph ring;  // deep enough to overflow the stack of a recursive search
+  constexpr int N = 200000;
+  for (int i = 0; i < N; ++i) ring[std::to_string(i)] = {std::to_string((i + 1) % N)};
+  EXPECT_EQ(largestStronglyConnectedComponent(ring).size(), static_cast<std::size_t>(N));
+
+  EXPECT_TRUE(largestStronglyConnectedComponent(Graph{}).empty());
+  EXPECT_EQ(largestStronglyConnectedComponent(Graph{{"a", {}}}), (Nodes{"a"}));
 }

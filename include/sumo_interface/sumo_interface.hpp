@@ -29,6 +29,7 @@
 #include <perception_msgs/msg/object_list.hpp>
 #include <perception_msgs_utils/object_access.hpp>
 
+#include <sumo_interface/connected_vehicle_route.hpp>
 #include <sumo_interface/object_list_source.hpp>
 #include <sumo_interface/utils.hpp>
 
@@ -217,6 +218,11 @@ class SumoInterface : public rclcpp::Node {
   /**
    * @brief Creates ego data of a connected vehicle in its own frame, as input for its CAM
    */
+  /**
+   * @brief Publishes the route of a connected vehicle in sumo_map, at most with the configured frequency
+   */
+  void publishConnectedVehicleRoute(ObjectListSource &source, const builtin_interfaces::msg::Time &rostime);
+
   perception_msgs::msg::EgoData createConnectedVehicleData(const ObjectListSource &source,
                                                            const builtin_interfaces::msg::Time &rostime) const;
 
@@ -353,6 +359,12 @@ class SumoInterface : public rclcpp::Node {
   std::mt19937 connected_vehicle_rng_{42};                   // fixed seed for reproducible routes
   std::vector<int64_t> connected_vehicle_color_{0, 120, 255, 255};  // RGBA, to tell them apart in the SUMO GUI
   std::vector<int64_t> roadside_unit_color_{255, 128, 0, 255};      // RGBA of the roadside units in the SUMO GUI
+
+  // Routes of the connected vehicles
+  bool enable_connected_vehicle_routes_ = true;
+  double connected_vehicle_route_frequency_ = 10.0;  // Hz
+  RouteConfig route_config_;
+  std::unique_ptr<ConnectedVehicleRouteBuilder> route_builder_;
 
   // TraCI server configuration
   bool enable_traci_server_ = false;
