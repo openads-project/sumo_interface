@@ -113,6 +113,11 @@ geometry_msgs::msg::TransformStamped computeEgoVehicleTransform(
     const rclcpp::Time& now,
     double ego_x, double ego_y, double ego_yaw);
 
+/// Transform from sumo_map to a frame with the given 2D pose in sumo_map coordinates.
+geometry_msgs::msg::TransformStamped computeSumoMapChildTransform(const rclcpp::Time& now,
+                                                                  const std::string& child_frame_id,
+                                                                  double x, double y, double yaw);
+
 /// Projects SUMO cartesian coordinates to the appropriate output frame.
 TransformResult transformToFrame(double sumo_x,
                                  double sumo_y,
@@ -152,11 +157,11 @@ struct EgoSpawnPose {
 ///   yaw is interpreted from +X axis (CCW positive) and converted to SUMO heading.
 std::optional<EgoSpawnPose> parseEgoSpawnPose(const std::string &pose_str, const rclcpp::Logger &logger);
 
-/// Adds the ego vehicle to the SUMO simulation by iterating non-internal edges
+/// Adds a vehicle to the SUMO simulation by iterating non-internal edges
 /// until one accepts the vehicle type for departure, then calls Vehicle::add.
 /// Returns true on success, false if no valid edge was found.
-bool addEgoVehicleWithRoute(const std::string &vehicle_id, const std::string &vehicle_type, double spawn_speed,
-                            const rclcpp::Logger &logger);
+bool addVehicleWithDummyRoute(const std::string &vehicle_id, const std::string &vehicle_type, double spawn_speed,
+                              const rclcpp::Logger &logger);
 
 /// Applies an RGBA color (3 or 4 int64 values clamped to [0,255]) to a SUMO vehicle.
 void setVehicleColor(const std::string &vehicle_id, const std::vector<int64_t> &color, const rclcpp::Logger &logger);
