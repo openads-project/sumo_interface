@@ -407,8 +407,6 @@ void SumoInterface::setup() {
   // Publisher for publishing outgoing messages
   clock_publisher_ = this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 10);
   RCLCPP_INFO(this->get_logger(), "Publishing clock to '%s'", clock_publisher_->get_topic_name());
-  obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/ego_vehicle/object_list", 10);
-  RCLCPP_INFO(this->get_logger(), "Publishing object-list to '%s'", obj_publisher_->get_topic_name());
   global_obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/global_object_list", 10);
   RCLCPP_INFO(this->get_logger(), "Publishing global object-list to '%s'", global_obj_publisher_->get_topic_name());
   target_frame_fov_obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/target_frame_fov_object_list", 10);
@@ -443,6 +441,8 @@ void SumoInterface::setup() {
 
   // Setup ego vehicle if enabled
   if (enable_ego_vehicle_) {
+    obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/ego_vehicle/object_list", 10);
+    RCLCPP_INFO(this->get_logger(), "Publishing object-list to '%s'", obj_publisher_->get_topic_name());
     ego_data_pub_ = this->create_publisher<perception_msgs::msg::EgoData>("~/ego_vehicle/ego_data", 10);
     RCLCPP_INFO(this->get_logger(), "Publishing ego data to '%s'", ego_data_pub_->get_topic_name());
     gnss_pub_ = this->create_publisher<sensor_msgs::msg::NavSatFix>("~/ego_vehicle/gnss", 10);
@@ -806,15 +806,14 @@ void SumoInterface::applyEgoControl() {
 
 
 void SumoInterface::publishObjectLists(builtin_interfaces::msg::Time rostime) {
+  // The ego-relative object list is only published once the ego vehicle is in the simulation, like its ego data
   const bool ego_available = enable_ego_vehicle_ && ego_spawned_ && ego_pose_initialized_;
 
   // Local object list setup
   perception_msgs::msg::ObjectList obj_list;
   obj_list.header.stamp = rostime;
   const utils::EgoFrameConfig ego_center_config{ego_available, ego_pose_x_, ego_pose_y_, ego_pose_yaw_};
-  std::string obj_frame_id = target_frame_config_.enabled
-                               ? target_frame_config_.frame_id
-                               : (ego_available ? "ego_vehicle" : "sumo_map");
+  std::string obj_frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "ego_vehicle";
 
   // --- Global object list setup ---
   perception_msgs::msg::ObjectList global_list;
@@ -862,7 +861,7 @@ void SumoInterface::publishObjectLists(builtin_interfaces::msg::Time rostime) {
     }
 
     // Local list: non-ego vehicles within radius, in ego/target frame
-    if (ego_available && id == ego_vehicle_id_) continue;
+    if (!ego_available || id == ego_vehicle_id_) continue;
     if (!utils::withinRadius(ego_center_config, pos.x, pos.y, ego_radius_)) continue;
 
     {
@@ -887,7 +886,7 @@ void SumoInterface::publishObjectLists(builtin_interfaces::msg::Time rostime) {
     global_list.header.frame_id = target_frame_config_.enabled ? target_frame_config_.frame_id : "sumo_map";
   }
 
-  obj_publisher_->publish(obj_list);
+  if (ego_available) obj_publisher_->publish(obj_list);
   global_obj_publisher_->publish(global_list);
   if (publish_target_frame_fov) {
     target_frame_fov_obj_publisher_->publish(target_frame_fov_list);

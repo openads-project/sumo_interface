@@ -42,7 +42,7 @@ flowchart LR
 
 | Topic | Type | Description |
 | --- | --- | --- |
-| `~/ego_vehicle/object_list` | `perception_msgs/msg/ObjectList` | SUMO vehicles as objects, ego-relative and radius-filtered |
+| `~/ego_vehicle/object_list` | `perception_msgs/msg/ObjectList` | SUMO vehicles as objects, ego-relative and radius-filtered (only published if `enable_ego_vehicle` is true, once the ego vehicle is spawned) |
 | `~/global_object_list` | `perception_msgs/msg/ObjectList` | All SUMO vehicles as objects in the global map frame |
 | `~/target_frame_fov_object_list` | `perception_msgs/msg/ObjectList` | Objects within a configurable field-of-view radius around a target frame |
 | `~/ego_vehicle/ego_data` | `perception_msgs/msg/EgoData` | Ego vehicle odometry state (only published if `enable_ego_vehicle` is true) |
