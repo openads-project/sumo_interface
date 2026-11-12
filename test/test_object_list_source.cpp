@@ -92,6 +92,58 @@ TEST(PerceptionRegion, PolygonMsgMatchesOutline) {
   }
 }
 
+TEST(PerceptionRegion, CpmShapeOfCircleIsCentredCircle) {
+  PerceptionRegion region;
+  region.shape = PerceptionRegion::Shape::CIRCULAR;
+  region.radius = 75.04;
+  const auto shape = region.toCpmShape(1.0);  // a circle does not depend on the orientation
+  ASSERT_TRUE(shape.has_value());
+  EXPECT_EQ(shape->choice, etsi_its_cpm_ts_msgs::msg::Shape::CHOICE_CIRCULAR);
+  EXPECT_EQ(shape->circular.radius.value, 750);  // dm
+  EXPECT_FALSE(shape->circular.shape_reference_point_is_present);  // centred on the CPM reference position
+
+  region.radius = 1000.0;  // beyond the 409.5 m a CPM can carry
+  EXPECT_EQ(region.toCpmShape(0.0)->circular.radius.value, etsi_its_cpm_ts_msgs::msg::StandardLength12b::MAX);
+}
+
+TEST(PerceptionRegion, CpmShapeOfPolygonIsRotatedIntoMapAxes) {
+  PerceptionRegion region;
+  region.shape = PerceptionRegion::Shape::POLYGONAL;
+  region.polygon_x = {0.0, 60.0, 60.0, 0.0};
+  region.polygon_y = {-10.0, -40.0, 40.0, 10.0};
+
+  const auto shape = region.toCpmShape(M_PI / 2);  // source frame x axis points north
+  ASSERT_TRUE(shape.has_value());
+  EXPECT_EQ(shape->choice, etsi_its_cpm_ts_msgs::msg::Shape::CHOICE_POLYGONAL);
+  EXPECT_FALSE(shape->polygonal.shape_reference_point_is_present);
+  const auto &nodes = shape->polygonal.polygon.array;
+  ASSERT_EQ(nodes.size(), 4u);
+  for (std::size_t i = 0; i < nodes.size(); ++i) {  // (x, y) -> (-y, x), in cm
+    EXPECT_EQ(nodes[i].x_coordinate.value, static_cast<int16_t>(std::lround(-region.polygon_y[i] * 100.0)));
+    EXPECT_EQ(nodes[i].y_coordinate.value, static_cast<int16_t>(std::lround(region.polygon_x[i] * 100.0)));
+    EXPECT_FALSE(nodes[i].z_coordinate_is_present);
+  }
+
+  region.polygon_x = {0.0, 400.0, 0.0};  // beyond the 327.67 m a CPM can carry
+  region.polygon_y = {0.0, 0.0, -400.0};
+  const auto clamped = region.toCpmShape(0.0)->polygonal.polygon.array;
+  EXPECT_EQ(clamped[1].x_coordinate.value, etsi_its_cpm_ts_msgs::msg::CartesianCoordinate::POSITIVE_OUT_OF_RANGE);
+  EXPECT_EQ(clamped[2].y_coordinate.value, etsi_its_cpm_ts_msgs::msg::CartesianCoordinate::NEGATIVE_OUT_OF_RANGE);
+}
+
+TEST(PerceptionRegion, CpmShapeOmitsPolygonWithTooManyNodes) {
+  PerceptionRegion region;
+  region.shape = PerceptionRegion::Shape::POLYGONAL;
+  for (int i = 0; i < 17; ++i) {
+    region.polygon_x.push_back(10.0 * std::cos(2.0 * M_PI * i / 17));
+    region.polygon_y.push_back(10.0 * std::sin(2.0 * M_PI * i / 17));
+  }
+  EXPECT_FALSE(region.toCpmShape(0.0).has_value());
+  region.polygon_x.pop_back();
+  region.polygon_y.pop_back();
+  EXPECT_TRUE(region.toCpmShape(0.0).has_value());  // 16 nodes are allowed
+}
+
 TEST(PerceptionRegion, CircularIncludesBoundary) {
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::CIRCULAR;

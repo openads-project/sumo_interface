@@ -83,6 +83,18 @@ struct PerceptionRegion {
    * @brief Boundary of the region in the source frame as ROS polygon (see outline)
    */
   geometry_msgs::msg::Polygon toPolygonMsg() const;
+
+  /**
+   * @brief Region as perception region shape of a CPM sensor information container
+   *
+   * The CPM conversion gives perceived objects as offsets from the CPM's reference position, the origin of the source
+   * frame, along the axes of the UTM grid, which are those of sumo_map. The shape uses the same coordinates: a circle
+   * is centred on the reference position, and the nodes of a polygon are rotated from the source frame into sumo_map.
+   *
+   * @param yaw orientation of the source frame in sumo_map in rad
+   * @return the shape, or std::nullopt if the polygon has more nodes than a CPM can carry
+   */
+  std::optional<etsi_its_cpm_ts_msgs::msg::Shape> toCpmShape(double yaw) const;
 };
 
 /**

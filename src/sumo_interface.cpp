@@ -1,5 +1,7 @@
 #include <sumo_interface/sumo_interface.hpp>
 
+#include <etsi_its_msgs_utils/cpm_ts_access.hpp>
+
 namespace utils = sumo_interface::utils;
 
 
@@ -1006,8 +1008,16 @@ void SumoInterface::publishEgoEtsiItsMessages(const perception_msgs::msg::Object
   // Truncated to the 32 bit ETSI ITS station ID, as done in egodata2cam
   const auto ego_station_id = static_cast<uint32_t>(ego_data.vehicle_id);
 
+  // The ego vehicle perceives the vehicles within ego_radius around its origin; without a radius, its region is unbounded
+  std::optional<etsi_its_cpm_ts_msgs::msg::Shape> perception_region;
+  if (ego_radius_ > 0.0) {
+    PerceptionRegion region;
+    region.shape = PerceptionRegion::Shape::CIRCULAR;
+    region.radius = ego_radius_;
+    perception_region = region.toCpmShape(0.0);
+  }
   publishCpm(obj_list, etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_VEHICLE_CONTAINER,
-             ego_station_id, ego_data.header.frame_id, cpm_pub_, "object list to CPM");
+             ego_station_id, ego_data.header.frame_id, cpm_pub_, "object list to CPM", perception_region);
   publishCam(ego_data, cam_pub_, "ego data to CAM");
 }
 
@@ -1024,13 +1034,27 @@ void SumoInterface::publishCpm(
     uint32_t station_id,
     const std::string &reference_frame,
     const rclcpp::Publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>::SharedPtr &publisher,
-    const std::string &description) {
+    const std::string &description,
+    const std::optional<etsi_its_cpm_ts_msgs::msg::Shape> &perception_region) {
   try {
     requireEtsiTransform(object_list.header.frame_id, object_list.header.stamp);
     requireEtsiTransform(reference_frame, object_list.header.stamp);
     etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage cpm;
     openads_etsi_its_conversion::objectlist2cpm(object_list, cpm, *etsi_tf_buffer_, originating_container, station_id,
                                                 reference_frame, etsi_utm_origin_.zone, etsi_utm_origin_.northp);
+    if (perception_region) {
+      // A simulated station has a single, ideal sensor that covers its perception region
+      etsi_its_cpm_ts_msgs::msg::SensorInformation sensor;
+      etsi_its_cpm_ts_msgs::access::setSensorID(sensor, CPM_SENSOR_ID);
+      etsi_its_cpm_ts_msgs::access::setSensorType(sensor, etsi_its_cpm_ts_msgs::msg::SensorType::UNDEFINED);
+      sensor.perception_region_shape = *perception_region;
+      sensor.perception_region_shape_is_present = true;
+      sensor.shadowing_applies = false;  // the ideal sensor also perceives objects hidden behind others
+      etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer container;
+      etsi_its_cpm_ts_msgs::access::initSensorInformationContainer(container);
+      etsi_its_cpm_ts_msgs::access::addSensorInformationToContainer(container, sensor);
+      etsi_its_cpm_ts_msgs::access::addSensorInformationContainerToCPM(cpm, container);
+    }
     publisher->publish(cpm);
   } catch (const std::exception &e) {
     RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
@@ -1125,6 +1149,11 @@ ObjectListSource SumoInterface::loadObjectListSource(const std::string &name) {
       throw std::invalid_argument("the polygon needs at least 3 nodes with as many x as y coordinates, got " +
                                   std::to_string(region.polygon_x.size()) + " x and " +
                                   std::to_string(region.polygon_y.size()) + " y");
+    }
+    if (enable_etsi_its_messages_ && !region.toCpmShape(0.0)) {
+      RCLCPP_WARN(this->get_logger(), "The perception region of object list source '%s' has %zu nodes, but a CPM can "
+                  "only carry %u: its CPMs do not include the perception region", name.c_str(), region.polygon_x.size(),
+                  static_cast<unsigned>(etsi_its_cpm_ts_msgs::msg::PolygonalShape::POLYGON_MAX_SIZE));
     }
   }
   return source;
@@ -1381,14 +1410,16 @@ void SumoInterface::publishObjectListSources(const std::vector<VehicleSnapshot> 
     if (source.type == ObjectListSource::Type::RSU) {
       if (!enable_etsi_its_messages_) continue;
       publishCpm(object_list, etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_RSU_CONTAINER,
-                 source.station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM");
+                 source.station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM",
+                 source.perception_region.toCpmShape(source.pose_in_map.yaw));
     } else {
       // Like the ego vehicle, a connected vehicle publishes its ego data and sends it as CAM
       const auto ego_data = createConnectedVehicleData(source, rostime);
       source.ego_data_pub->publish(ego_data);
       if (!enable_etsi_its_messages_) continue;
       publishCpm(object_list, etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_VEHICLE_CONTAINER,
-                 source.station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM");
+                 source.station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM",
+                 source.perception_region.toCpmShape(source.pose_in_map.yaw));
       publishCam(ego_data, source.cam_pub, "ego data of '" + source.name + "' to CAM");
     }
   }

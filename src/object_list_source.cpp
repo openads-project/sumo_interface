@@ -19,6 +19,21 @@ constexpr int PERCEPTION_REGION_OUTLINE_LAYER = 10;
 constexpr int MARKER_LAYER = 11;
 const std::string SHAPE_TYPE = "object_list_source";
 
+/// Sets a CPM CartesianCoordinate (cm) from m, clamped to the out-of-range markers of the standard
+void setCartesianCoordinate(etsi_its_cpm_ts_msgs::msg::CartesianCoordinate &coordinate, double meters) {
+  using C = etsi_its_cpm_ts_msgs::msg::CartesianCoordinate;
+  const double centimeters = std::round(meters * 100.0);
+  coordinate.value = static_cast<int16_t>(std::clamp(centimeters, static_cast<double>(C::NEGATIVE_OUT_OF_RANGE),
+                                                     static_cast<double>(C::POSITIVE_OUT_OF_RANGE)));
+}
+
+/// Sets a CPM StandardLength12b (dm) from m, clamped to its range
+void setStandardLength(etsi_its_cpm_ts_msgs::msg::StandardLength12b &length, double meters) {
+  using L = etsi_its_cpm_ts_msgs::msg::StandardLength12b;
+  const double decimeters = std::round(meters * 10.0);
+  length.value = static_cast<uint16_t>(std::clamp(decimeters, static_cast<double>(L::MIN), static_cast<double>(L::MAX)));
+}
+
 std::string fillPolygonId(const std::string &source_name) {
   return source_name + "_perception_region";
 }
@@ -112,6 +127,31 @@ geometry_msgs::msg::Polygon PerceptionRegion::toPolygonMsg() const {
     polygon.points.push_back(node);
   }
   return polygon;
+}
+
+std::optional<etsi_its_cpm_ts_msgs::msg::Shape> PerceptionRegion::toCpmShape(double yaw) const {
+  using CpmShape = etsi_its_cpm_ts_msgs::msg::Shape;
+  using CpmPolygon = etsi_its_cpm_ts_msgs::msg::PolygonalShape;
+  // The shape reference point is left out: the reference position of the CPM, i.e. the source's position, is then the
+  // shape's reference point.
+  CpmShape cpm_shape;
+  if (shape == Shape::CIRCULAR) {
+    cpm_shape.choice = CpmShape::CHOICE_CIRCULAR;
+    setStandardLength(cpm_shape.circular.radius, radius);
+    return cpm_shape;
+  }
+
+  const std::size_t nodes = std::min(polygon_x.size(), polygon_y.size());
+  if (nodes < CpmPolygon::POLYGON_MIN_SIZE || nodes > CpmPolygon::POLYGON_MAX_SIZE) return std::nullopt;
+  cpm_shape.choice = CpmShape::CHOICE_POLYGONAL;
+  const double cos_yaw = std::cos(yaw), sin_yaw = std::sin(yaw);
+  for (std::size_t i = 0; i < nodes; ++i) {
+    etsi_its_cpm_ts_msgs::msg::CartesianPosition3d node;
+    setCartesianCoordinate(node.x_coordinate, cos_yaw * polygon_x[i] - sin_yaw * polygon_y[i]);
+    setCartesianCoordinate(node.y_coordinate, sin_yaw * polygon_x[i] + cos_yaw * polygon_y[i]);
+    cpm_shape.polygonal.polygon.array.push_back(node);
+  }
+  return cpm_shape;
 }
 
 bool isValidSourceName(const std::string &name) {

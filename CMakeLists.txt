@@ -18,6 +18,7 @@ find_package(route_planning_msgs REQUIRED)
 find_package(ackermann_msgs REQUIRED)
 find_package(etsi_its_cam_msgs REQUIRED)
 find_package(etsi_its_cpm_ts_msgs REQUIRED)
+find_package(etsi_its_msgs_utils REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(openads_etsi_its_conversion REQUIRED)
@@ -58,6 +59,7 @@ ament_target_dependencies(${TARGET_NAME}
   ackermann_msgs
   etsi_its_cam_msgs
   etsi_its_cpm_ts_msgs
+  etsi_its_msgs_utils
   geometry_msgs
   nav_msgs
   rclcpp

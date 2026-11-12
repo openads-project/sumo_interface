@@ -54,6 +54,7 @@ template <typename C> inline constexpr bool is_vector_v = is_vector<C>::value;
 constexpr double PUBLISH_FREQ_EPSILON = 1e-6;
 constexpr int THROTTLE_INTERVAL_MS = 2000;
 constexpr double EGO_STANDSTILL_THRESHOLD = 0.05;  // m/s threshold for standstill detection
+constexpr uint8_t CPM_SENSOR_ID = 1;  // ID of the single sensor of a station in its CPMs
 
 /**
  * @brief SumoInterface class
@@ -151,13 +152,16 @@ class SumoInterface : public rclcpp::Node {
   /**
    * @brief Converts an object list to a CPM and publishes it; conversion errors are logged
    * @param description name of the CPM in log messages
+   * @param perception_region perception region of the station (see PerceptionRegion::toCpmShape); if given, the CPM
+   *                          contains a sensor information container with it
    */
   void publishCpm(const perception_msgs::msg::ObjectList &object_list,
                   uint8_t originating_container,
                   uint32_t station_id,
                   const std::string &reference_frame,
                   const rclcpp::Publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>::SharedPtr &publisher,
-                  const std::string &description);
+                  const std::string &description,
+                  const std::optional<etsi_its_cpm_ts_msgs::msg::Shape> &perception_region = std::nullopt);
 
   /**
    * @brief Converts ego data to a CAM and publishes it; conversion errors are logged
