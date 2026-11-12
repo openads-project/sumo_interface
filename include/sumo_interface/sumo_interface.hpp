@@ -355,13 +355,14 @@ class SumoInterface : public rclcpp::Node {
   double target_frame_fov_radius_ = -1.0;  // <= 0.0 disables target-frame FoV publishing
 
   // ETSI ITS message configuration and state
-  bool enable_etsi_its_messages_ = true;
+  bool enable_etsi_its_messages_ = true;  // ego vehicle, and default of the object list sources
   std::unique_ptr<tf2_ros::Buffer> etsi_tf_buffer_;
   utils::UtmCoordinates etsi_utm_origin_;  // origin of sumo_map, whose UTM zone is used for the conversions
   std::string etsi_utm_frame_;             // TF frame of that UTM zone
 
   // Object list sources
   std::vector<ObjectListSource> object_list_sources_;
+  // Defaults of the corresponding settings of each source (see ObjectListSource)
   bool visualize_object_list_sources_ = true;  // draw the sources and their perception regions in the SUMO GUI
   bool publish_perception_regions_ = false;    // publish the perception regions on ~/<name>/perception_region
   std::map<std::string, std::vector<std::string>> connected_vehicle_destinations_;  // candidate destination edges per vehicle type
@@ -370,7 +371,7 @@ class SumoInterface : public rclcpp::Node {
   std::vector<int64_t> roadside_unit_color_{255, 128, 0, 255};      // RGBA of the roadside units in the SUMO GUI
 
   // Routes of the connected vehicles
-  bool enable_connected_vehicle_routes_ = true;
+  bool enable_connected_vehicle_routes_ = true;  // default of each connected vehicle
   double connected_vehicle_route_frequency_ = 10.0;  // Hz
   RouteConfig route_config_;
   std::unique_ptr<ConnectedVehicleRouteBuilder> route_builder_;

@@ -112,6 +112,12 @@ struct ObjectListSource {
   uint32_t etsi_station_id = 0; ///< ETSI ITS station ID, for connected vehicles also their ID in perception_msgs
   PerceptionRegion perception_region;
 
+  // Outputs, configured per source or else by the parameter of the same name for all sources
+  bool enable_etsi_its_messages = true;      ///< ~/<name>/cpm, and ~/<name>/cam of a connected vehicle
+  bool publish_perception_regions = false;   ///< ~/<name>/perception_region
+  bool visualize = true;                     ///< draw the source and its perception region in the SUMO GUI
+  bool publish_route = false;                ///< ~/<name>/route of a connected vehicle
+
   // Pose of the source frame in sumo_map; roadside units are always available, connected vehicles while in the network
   bool available = false;
   Pose2D pose_in_map;

@@ -10,7 +10,7 @@
     traci_server_num_clients: 0
     # Traffic behavior
     sumo_time_to_teleport: -1.0  # -1 disables automatic jam teleportation
-    sumo_max_num_vehicles: 100   # maximum number of vehicles simultaneously loaded by SUMO
+    sumo_max_num_vehicles: 100   # maximum number of vehicles in the network at the same time, incl. ego and connected vehicles
     sumo_rerouting_period: 0.0   # 0 = reroute only at vehicle departure (prevents cyclic batch rerouting)
 
     # Simulation map configuration
@@ -47,9 +47,9 @@
     # ETSI ITS messages (CPM from object lists, CAM from ego data)
     enable_etsi_its_messages: true  # requires the ROS time to be Unix time, see start_unix_time_stamp
 
-    # Object list sources: roadside units (rsu) and connected vehicles (vehicle) that publish the SUMO vehicles within
-    # their perception region on ~/<name>/object_list (in frame <name>) and as CPM; connected vehicles also publish their
-    # ego data and send it as CAM.
+    # Object list sources of type 'rsu' and 'vehicle'
+    # publishing ~/<name>/object_list and ~/<name>/cpm
+    # (connected vehicles also ~/<name>/ego_data, ~/<name>/cam and ~/<name>/route).
     visualize_object_list_sources: true  # draws the roadside units and all perception regions in the SUMO GUI
     publish_perception_regions: false    # publishes the perception regions as polygons on ~/<name>/perception_region
     connected_vehicle_routes:            # planned routes of the connected vehicles on ~/<name>/route, in sumo_map
@@ -58,7 +58,9 @@
       sampling_distance: 1.0             # distance between route elements in m
       length_ahead: 300.0                # route length ahead of the vehicle in m
       length_behind: 20.0                # route length behind the vehicle in m
-    # Uncomment to use; ROS parameter files do not allow an empty list.
+    # 'enable_etsi_its_messages', 'visualize_object_list_sources', 'publish_perception_regions' and
+    # 'connected_vehicle_routes.enabled' apply to all sources, unless set under object_list_source_params.<name>.
+    # Uncomment to apply:
     # object_list_sources: ["rsu1", "connected1"]
     # object_list_source_params:
     #   rsu1:
@@ -68,6 +70,7 @@
     #       longitude: 6.050371
     #       yaw: 90.0                            # direction of the x axis in deg, counter-clockwise from east (0 = east, 90 = north), default 0
     #     etsi_station_id: 101                   # optional ETSI ITS station ID, defaults to a hash of the name
+    #     publish_perception_regions: false      # optional, overrides the parameter of the same name for this source
     #     perception_region_shape:               # in the source frame: either polygonal (3 or more points, x forward, y left) ...
     #       polygonal:
     #         polygon:
