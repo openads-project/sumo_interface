@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <limits>
 #include <regex>
+#include <stdexcept>
 
 namespace sumo_interface {
 
@@ -157,6 +160,17 @@ std::optional<etsi_its_cpm_ts_msgs::msg::Shape> PerceptionRegion::toCpmShape(dou
 bool isValidSourceName(const std::string &name) {
   static const std::regex valid_name("[A-Za-z][A-Za-z0-9_]*");
   return std::regex_match(name, valid_name);
+}
+
+uint32_t defaultEtsiStationId(const std::string &name) {
+  return static_cast<uint32_t>(std::hash<std::string>{}(name));
+}
+
+uint32_t toEtsiStationId(int64_t value) {
+  if (value < 0 || value > static_cast<int64_t>(std::numeric_limits<uint32_t>::max())) {
+    throw std::invalid_argument("the ETSI ITS station ID must lie within [0, 4294967295], got " + std::to_string(value));
+  }
+  return static_cast<uint32_t>(value);
 }
 
 bool spawnConnectedVehicle(const ObjectListSource &source, const rclcpp::Logger &logger) {

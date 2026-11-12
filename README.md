@@ -77,6 +77,7 @@ flowchart LR
 | `traci_server_num_clients` | `int` | `1` | Expected number of external TraCI clients |
 | `enable_ego_vehicle` | `bool` | `false` | Enable a controllable ego vehicle |
 | `ego_vehicle_id` | `string` | `"ego"` | Unique SUMO ID used for the ego vehicle |
+| `ego_etsi_station_id` | `int` | hash of `ego_vehicle_id` | ETSI ITS station ID of the ego vehicle (0 to 4294967295), see [Vehicle and Station IDs](#vehicle-and-station-ids) |
 | `ego_vehicle_type` | `string` | `"car"` | SUMO vehicle type for the ego vehicle |
 | `ego_spawn_speed` | `double` | `0.0` | Initial ego vehicle speed in m/s |
 | `ego_spawn_pose` | `string` | `""` | Ego vehicle spawn pose |
@@ -100,7 +101,7 @@ flowchart LR
 | `object_list_source_params.<name>.pose.x` / `.y` | `double` | | Alternatively, the position in the SUMO map frame in m |
 | `object_list_source_params.<name>.pose.yaw` | `double` | `0.0` | Direction of the x axis of the source frame in degrees, counter-clockwise from east (x axis of the SUMO map) |
 | `object_list_source_params.<name>.vehicle_type` | `string` | `"DEFAULT_VEHTYPE"` | SUMO vehicle type of a connected vehicle |
-| `object_list_source_params.<name>.station_id` | `int` | hash of `<name>` | ETSI ITS station ID of the source |
+| `object_list_source_params.<name>.etsi_station_id` | `int` | hash of `<name>` | ETSI ITS station ID of the source (0 to 4294967295), see [Vehicle and Station IDs](#vehicle-and-station-ids) |
 | `object_list_source_params.<name>.perception_region_shape.circular.radius` | `double` | | Radius of a circular perception region in m |
 | `object_list_source_params.<name>.perception_region_shape.polygonal.polygon.x` / `.y` | `double[]` | | Nodes of a polygonal perception region in the source frame in m (at least 3) |
 | `connected_vehicle_routes.enabled` | `bool` | `true` | Publish the [routes of the connected vehicles](#connected-vehicle-routes) |
@@ -119,7 +120,7 @@ In addition to the ego vehicle, roadside units and connected vehicles can publis
 - **Perception region**: configure exactly one shape in the source frame (x forward, y left). Either use `perception_region_shape.circular.radius`, or `perception_region_shape.polygonal.polygon.x/y`, like in the CPM generation of the real RITA roadside units. Polygons may be non-convex.
 - **ROS**: if `publish_perception_regions` is true, each source publishes its perception region as `geometry_msgs/PolygonStamped` on `~/<name>/perception_region`, in frame `<name>` and with the stamp of its object list, e.g. for display in RViz. A circular region is approximated by a regular polygon with 72 nodes.
 - **SUMO GUI**: if `visualize_object_list_sources` is true, each roadside unit is shown as an orange marker with an arrow along the x axis of its frame. Each perception region is drawn as a translucent area below the roads, with an outline above the roads where it crosses them. Connected vehicles carry their perception region in blue. The shapes have the type `object_list_source`; the region of a source is the polygon `<name>_perception_region`.
-- **Output**: `~/<name>/object_list` in frame `<name>`, with the station ID as `sensor_id` of each object. If `enable_etsi_its_messages` is true, the node also publishes `~/<name>/cpm`, from an originating RSU or vehicle container. Each CPM contains a sensor information container with one sensor (ID 1, type `undefined`, `shadowingApplies` false, as the simulated sensor is ideal) whose perception region shape is the source's perception region: a circle centred on the CPM reference position, or the polygon rotated from the source frame into the axes of the UTM grid, in which the CPM also gives the perceived objects. Polygons with more than 16 nodes cannot be carried by a CPM and are left out. Connected vehicles additionally publish their ego data on `~/<name>/ego_data` (in frame `<name>`, also if `enable_etsi_its_messages` is false), as CAM on `~/<name>/cam` and, if `connected_vehicle_routes.enabled` is true, their planned route on `~/<name>/route` (see [Connected Vehicle Routes](#connected-vehicle-routes)). CAM and CPMs of a source share its station ID.
+- **Output**: `~/<name>/object_list` in frame `<name>`, with the station ID of the source as `sensor_id` of each object. If `enable_etsi_its_messages` is true, the node also publishes `~/<name>/cpm`, from an originating RSU or vehicle container. Each CPM contains a sensor information container with one sensor (ID 1, type `undefined`, `shadowingApplies` false, as the simulated sensor is ideal) whose perception region shape is the source's perception region: a circle centred on the CPM reference position, or the polygon rotated from the source frame into the axes of the UTM grid, in which the CPM also gives the perceived objects. Polygons with more than 16 nodes cannot be carried by a CPM and are left out. Connected vehicles additionally publish their ego data on `~/<name>/ego_data` (in frame `<name>`, also if `enable_etsi_its_messages` is false), as CAM on `~/<name>/cam` and, if `connected_vehicle_routes.enabled` is true, their planned route on `~/<name>/route` (see [Connected Vehicle Routes](#connected-vehicle-routes)). CAM and CPMs of a source share its station ID (see [Vehicle and Station IDs](#vehicle-and-station-ids)).
 - **Names** must start with a letter and contain only letters, digits and underscores. They must not collide with other frames (`sumo_map`, `ego_vehicle`, `gnss`, `utm_*`, the target frame) or with SUMO vehicle IDs. The source list cannot be set to an empty list in a parameter file; omit it instead.
 
 ```yaml
@@ -138,13 +139,27 @@ object_list_source_params:
     type: vehicle
     pose: {x: 978.8, y: 458.0, yaw: -8.0}  # in the SUMO map frame of the campus map
     vehicle_type: "vehicle.audi.tt"
-    station_id: 2001
+    etsi_station_id: 2001
     perception_region_shape:
       polygonal:
         polygon:
           x: [0.0, 60.0, 60.0, 0.0]
           y: [-10.0, -40.0, 40.0, 10.0]
 ```
+
+#### Vehicle and Station IDs
+
+The ego vehicle and each object list source have an ETSI ITS station ID: `ego_etsi_station_id` and `object_list_source_params.<name>.etsi_station_id`. If not set, it is the lower 32 bit of a hash of the SUMO vehicle ID (`ego_vehicle_id`) or of the source name, which is the same in every run. Station IDs must be unique; a source whose station ID is already used is ignored.
+
+The station ID identifies a station in all of its messages, so that ROS and ETSI ITS messages agree, like after the conversions of `openads_etsi_its_conversion`:
+
+| Message | Field | Value |
+| --- | --- | --- |
+| CAM and CPM of the station | `header.station_id` | station ID |
+| `ego_data` of the ego vehicle and of connected vehicles | `vehicle_id` | station ID |
+| `object_list` of the ego vehicle and of the sources | `state.sensor_id` of each object | station ID of the perceiving station |
+| All object lists, including `~/global_object_list` | `id` of the object of the ego vehicle or of a connected vehicle | its station ID |
+| All object lists | `id` of the object of any other SUMO vehicle | 63 bit hash of its SUMO vehicle ID |
 
 #### Connected Vehicle Routes
 

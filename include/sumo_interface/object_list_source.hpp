@@ -109,7 +109,7 @@ struct ObjectListSource {
   SourcePose configured_pose;   ///< pose of a roadside unit or spawn pose of a connected vehicle
   utils::EgoSpawnPose pose;     ///< configured_pose in SUMO coordinates, resolved once SUMO runs
   std::string vehicle_type;     ///< SUMO vehicle type of a connected vehicle
-  uint32_t station_id = 0;      ///< ETSI ITS station ID
+  uint32_t etsi_station_id = 0; ///< ETSI ITS station ID, for connected vehicles also their ID in perception_msgs
   PerceptionRegion perception_region;
 
   // Pose of the source frame in sumo_map; roadside units are always available, connected vehicles while in the network
@@ -136,6 +136,19 @@ struct ObjectListSource {
  * @brief Whether a source name can be used as TF frame, topic namespace and SUMO vehicle ID
  */
 bool isValidSourceName(const std::string &name);
+
+/**
+ * @brief Default ETSI ITS station ID of a station: the lower 32 bit of the hash of its name, i.e. of the object ID of a
+ *        SUMO vehicle with that ID
+ */
+uint32_t defaultEtsiStationId(const std::string &name);
+
+/**
+ * @brief Checks that a configured ETSI ITS station ID lies within the range of the standard
+ *
+ * @throws std::invalid_argument if the ID lies outside [0, 4294967295]
+ */
+uint32_t toEtsiStationId(int64_t value);
 
 /**
  * @brief Requests SUMO to insert a connected vehicle at its spawn pose, from where SUMO drives it

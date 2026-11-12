@@ -22,6 +22,7 @@
     # ego_vehicle settings
     enable_ego_vehicle: true
     ego_vehicle_id: "ego"
+    # ego_etsi_station_id: 1     # optional ETSI ITS station ID, defaults to a hash of ego_vehicle_id
     ego_vehicle_type: "DEFAULT_VEHTYPE"
     # Spawn pose:
     #   XY: "x,y,yaw", "x,y,z,yaw", "x,y,z,roll,pitch,yaw" (z/roll/pitch ignored)
@@ -66,7 +67,7 @@
     #       latitude: 50.779551                  # WGS84 position in deg ...
     #       longitude: 6.050371
     #       yaw: 90.0                            # direction of the x axis in deg, counter-clockwise from east (0 = east, 90 = north), default 0
-    #     station_id: 101                        # optional ETSI ITS station ID, defaults to a hash of the name
+    #     etsi_station_id: 101                   # optional ETSI ITS station ID, defaults to a hash of the name
     #     perception_region_shape:               # in the source frame: either polygonal (3 or more points, x forward, y left) ...
     #       polygonal:
     #         polygon:

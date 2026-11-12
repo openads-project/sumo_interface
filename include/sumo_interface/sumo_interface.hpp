@@ -272,6 +272,12 @@ class SumoInterface : public rclcpp::Node {
   perception_msgs::msg::Object createObjectFromVehicle(const std::string &id,
                                                         const builtin_interfaces::msg::Time &rostime) const;
 
+  /**
+   * @brief ID of a SUMO vehicle in perception_msgs: the ETSI ITS station ID of the ego vehicle and of connected
+   *        vehicles, so that ego data, object lists, CAM and CPMs agree, else a hash of the SUMO vehicle ID
+   */
+  uint64_t vehicleIdOf(const std::string &id) const;
+
   std::shared_ptr<tf2_ros::StaticTransformBroadcaster> tf_static_broadcaster_;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
   void publishMapTransform();
@@ -379,6 +385,7 @@ class SumoInterface : public rclcpp::Node {
   bool enable_ego_vehicle_ = false;
   bool ego_spawned_ = false;
   std::string ego_vehicle_id_ = "ego";
+  uint32_t ego_etsi_station_id_ = 0;  // ETSI ITS station ID, also the vehicle ID in ego data and object lists
   std::string ego_vehicle_type_ = "car";
   std::string ego_spawn_pose_ = "";
   double ego_spawn_speed_ = 0.0;

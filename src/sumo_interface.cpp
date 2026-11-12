@@ -118,6 +118,16 @@ bool isSet(const rclcpp::ParameterValue &value) {
   return value.get_type() != rclcpp::ParameterType::PARAMETER_NOT_SET;
 }
 
+/// ETSI ITS station ID from an optional parameter; the default if the parameter is not set
+uint32_t loadEtsiStationId(rclcpp::Node &node, const std::string &name, uint32_t default_id) {
+  const auto value = declareIfSet(node, name, "ETSI ITS station ID (0 to 4294967295)");
+  if (!isSet(value)) return default_id;
+  if (value.get_type() != rclcpp::ParameterType::PARAMETER_INTEGER) {
+    throw std::invalid_argument(name + " must be an integer");
+  }
+  return toEtsiStationId(value.get<int64_t>());
+}
+
 /// Declares and loads a numeric parameter that may also be given as integer, e.g. 0 instead of 0.0
 double declareAndLoadNumber(rclcpp::Node &node, const std::string &name, double default_value,
                             const std::string &description) {
@@ -164,6 +174,12 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
   // Ego vehicle parameters
   this->declareAndLoadParameter("enable_ego_vehicle", enable_ego_vehicle_, "enable a controllable ego vehicle", false);
   this->declareAndLoadParameter("ego_vehicle_id", ego_vehicle_id_, "unique SUMO ID used for the ego vehicle", false);
+  try {
+    ego_etsi_station_id_ = loadEtsiStationId(*this, "ego_etsi_station_id", defaultEtsiStationId(ego_vehicle_id_));
+  } catch (const std::invalid_argument &ex) {
+    RCLCPP_FATAL(this->get_logger(), "Invalid parameter 'ego_etsi_station_id': %s, exiting", ex.what());
+    exit(EXIT_FAILURE);
+  }
   this->declareAndLoadParameter("ego_vehicle_type", ego_vehicle_type_, "SUMO vehicle type for the ego vehicle", false);
   this->declareAndLoadParameter("ego_spawn_speed", ego_spawn_speed_, "initial ego vehicle speed in m/s", false);
   this->declareAndLoadParameter("ego_spawn_pose", ego_spawn_pose_, "spawn ego vehicle pose", false);
@@ -592,8 +608,8 @@ void SumoInterface::initEgoVehicle() {
   }
 
   libsumo::Vehicle::moveToXY(ego_vehicle_id_, "", -1, pose->x, pose->y, pose->angle_deg, 2); // keepRoute=2: place vehicle at arbitrary XY regardless of route
-  RCLCPP_INFO(this->get_logger(), "Spawned ego vehicle '%s' at SUMO XY (%.2f, %.2f) heading=%.1f deg",
-              ego_vehicle_id_.c_str(), pose->x, pose->y, pose->angle_deg);
+  RCLCPP_INFO(this->get_logger(), "Spawned ego vehicle '%s' (station ID %u) at SUMO XY (%.2f, %.2f) heading=%.1f deg",
+              ego_vehicle_id_.c_str(), ego_etsi_station_id_, pose->x, pose->y, pose->angle_deg);
 
   // Post-spawn configuration
   libsumo::Vehicle::setSpeedMode(ego_vehicle_id_, 0);
@@ -875,7 +891,9 @@ void SumoInterface::publishObjectLists(builtin_interfaces::msg::Time rostime) {
         RCLCPP_WARN(this->get_logger(), "Failed to transform object '%s' to target frame", id.c_str());
       } else {
         obj_list.header.frame_id = obj_frame_id;
-        obj_list.objects.push_back(placeObject(vehicle.object, transform.x, transform.y, transform.yaw, transform.frame_id));
+        auto object = placeObject(vehicle.object, transform.x, transform.y, transform.yaw, transform.frame_id);
+        object.state.sensor_id = {ego_etsi_station_id_};  // perceived by the ego vehicle, like by a source
+        obj_list.objects.push_back(std::move(object));
       }
     }
   }
@@ -913,7 +931,7 @@ perception_msgs::msg::Object SumoInterface::createObjectFromVehicle(
   // set header on state; the frame is set together with the pose by placeObject
   obj.state.header.stamp = rostime;
   // lifetime ID & existence
-  obj.id = makeInt64VehicleId(id);
+  obj.id = vehicleIdOf(id);
   obj.existence_probability = 1.0;
 
   perception_msgs::object_access::setLength(obj, libsumo::Vehicle::getLength(id));
@@ -931,6 +949,14 @@ perception_msgs::msg::Object SumoInterface::createObjectFromVehicle(
   obj.state.classifications.push_back(cls);
 
   return obj;
+}
+
+uint64_t SumoInterface::vehicleIdOf(const std::string &id) const {
+  if (enable_ego_vehicle_ && id == ego_vehicle_id_) return ego_etsi_station_id_;
+  for (const auto &source : object_list_sources_) {
+    if (source.type == ObjectListSource::Type::VEHICLE && source.name == id) return source.etsi_station_id;
+  }
+  return makeInt64VehicleId(id);
 }
 
 
@@ -970,7 +996,7 @@ std::optional<perception_msgs::msg::EgoData> SumoInterface::publishEgoData(const
 
   auto type = libsumo::Vehicle::getTypeID(ego_vehicle_id_);
   ego_msg.state.classifications.push_back(utils::classifySumoVehicleType(type));
-  ego_msg.vehicle_id = makeInt64VehicleId(ego_vehicle_id_);
+  ego_msg.vehicle_id = ego_etsi_station_id_;  // becomes the station ID of the CAM
   ego_msg.length = libsumo::Vehicle::getLength(ego_vehicle_id_);
   ego_msg.width = libsumo::Vehicle::getWidth(ego_vehicle_id_);
   ego_msg.height = libsumo::Vehicle::getHeight(ego_vehicle_id_);
@@ -1005,8 +1031,6 @@ void SumoInterface::publishEgoEtsiItsMessages(const perception_msgs::msg::Object
   etsi_tf_buffer_->setTransform(
     utils::computeEgoVehicleTransform(ego_data.header.stamp, ego_pose_x_, ego_pose_y_, ego_pose_yaw_),
     this->get_name());
-  // Truncated to the 32 bit ETSI ITS station ID, as done in egodata2cam
-  const auto ego_station_id = static_cast<uint32_t>(ego_data.vehicle_id);
 
   // The ego vehicle perceives the vehicles within ego_radius around its origin; without a radius, its region is unbounded
   std::optional<etsi_its_cpm_ts_msgs::msg::Shape> perception_region;
@@ -1017,7 +1041,7 @@ void SumoInterface::publishEgoEtsiItsMessages(const perception_msgs::msg::Object
     perception_region = region.toCpmShape(0.0);
   }
   publishCpm(obj_list, etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_VEHICLE_CONTAINER,
-             ego_station_id, ego_data.header.frame_id, cpm_pub_, "object list to CPM", perception_region);
+             ego_etsi_station_id_, ego_data.header.frame_id, cpm_pub_, "object list to CPM", perception_region);
   publishCam(ego_data, cam_pub_, "ego data to CAM");
 }
 
@@ -1120,10 +1144,19 @@ ObjectListSource SumoInterface::loadObjectListSource(const std::string &name) {
 
   source.configured_pose = loadSourcePose(prefix + "pose");
 
-  // Like for the ego vehicle, the default station ID is the source's object ID truncated to 32 bit
-  int64_t station_id = static_cast<uint32_t>(makeInt64VehicleId(name));
-  this->declareAndLoadParameter(prefix + "station_id", station_id, "ETSI ITS station ID of the source", false);
-  source.station_id = static_cast<uint32_t>(station_id);
+  source.etsi_station_id = loadEtsiStationId(*this, prefix + "etsi_station_id", defaultEtsiStationId(name));
+  // Receivers tell the stations apart by their station IDs
+  if (enable_ego_vehicle_ && source.etsi_station_id == ego_etsi_station_id_) {
+    throw std::invalid_argument("etsi_station_id " + std::to_string(source.etsi_station_id) +
+                                " is the one of the ego vehicle");
+  }
+  const auto same_station_id = std::find_if(
+      object_list_sources_.begin(), object_list_sources_.end(),
+      [&source](const ObjectListSource &other) { return other.etsi_station_id == source.etsi_station_id; });
+  if (same_station_id != object_list_sources_.end()) {
+    throw std::invalid_argument("etsi_station_id " + std::to_string(source.etsi_station_id) + " is the one of source '" +
+                                same_station_id->name + "'");
+  }
 
   // Perception region in the source frame, configured like in the CPM generation of the real roadside units
   const std::string circular = "perception_region_shape.circular.radius";
@@ -1239,7 +1272,7 @@ void SumoInterface::setupObjectListSources() {
     if (is_vehicle) {
       // Spawned by updateConnectedVehicles, which also respawns the vehicle if it leaves the network
       RCLCPP_INFO(this->get_logger(), "Connected vehicle '%s' (station ID %u, spawn at SUMO XY (%.2f, %.2f), yaw "
-                  "%.1f deg) publishes its object list to '%s'", source->name.c_str(), source->station_id, pose.x,
+                  "%.1f deg) publishes its object list to '%s'", source->name.c_str(), source->etsi_station_id, pose.x,
                   pose.y, configured.yaw, source->object_list_pub->get_topic_name());
       source->ego_data_pub = this->create_publisher<perception_msgs::msg::EgoData>("~/" + source->name + "/ego_data", 10);
       RCLCPP_INFO(this->get_logger(), "Connected vehicle '%s' publishes its ego data to '%s'", source->name.c_str(),
@@ -1256,7 +1289,7 @@ void SumoInterface::setupObjectListSources() {
       tf_static_broadcaster_->sendTransform(utils::computeSumoMapChildTransform(
         this->now(), source->name, source->pose_in_map.x, source->pose_in_map.y, source->pose_in_map.yaw));
       RCLCPP_INFO(this->get_logger(), "Roadside unit '%s' (station ID %u, at SUMO XY (%.2f, %.2f), yaw %.1f deg) "
-                  "publishes its object list to '%s'", source->name.c_str(), source->station_id, pose.x, pose.y,
+                  "publishes its object list to '%s'", source->name.c_str(), source->etsi_station_id, pose.x, pose.y,
                   configured.yaw, source->object_list_pub->get_topic_name());
       if (visualize_object_list_sources_) {
         try {
@@ -1395,7 +1428,7 @@ void SumoInterface::publishObjectListSources(const std::vector<VehicleSnapshot> 
       const Pose2D pose = toFrame(source.pose_in_map, vehicle.pose);
       if (!source.perception_region.contains(pose.x, pose.y)) continue;
       auto object = placeObject(vehicle.object, pose.x, pose.y, pose.yaw, source.name);
-      object.state.sensor_id = {source.station_id};
+      object.state.sensor_id = {source.etsi_station_id};
       object_list.objects.push_back(std::move(object));
     }
     source.object_list_pub->publish(object_list);
@@ -1410,7 +1443,7 @@ void SumoInterface::publishObjectListSources(const std::vector<VehicleSnapshot> 
     if (source.type == ObjectListSource::Type::RSU) {
       if (!enable_etsi_its_messages_) continue;
       publishCpm(object_list, etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_RSU_CONTAINER,
-                 source.station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM",
+                 source.etsi_station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM",
                  source.perception_region.toCpmShape(source.pose_in_map.yaw));
     } else {
       // Like the ego vehicle, a connected vehicle publishes its ego data and sends it as CAM
@@ -1418,7 +1451,7 @@ void SumoInterface::publishObjectListSources(const std::vector<VehicleSnapshot> 
       source.ego_data_pub->publish(ego_data);
       if (!enable_etsi_its_messages_) continue;
       publishCpm(object_list, etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_VEHICLE_CONTAINER,
-                 source.station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM",
+                 source.etsi_station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM",
                  source.perception_region.toCpmShape(source.pose_in_map.yaw));
       publishCam(ego_data, source.cam_pub, "ego data of '" + source.name + "' to CAM");
     }
@@ -1464,7 +1497,7 @@ perception_msgs::msg::EgoData SumoInterface::createConnectedVehicleData(const Ob
   perception_msgs::object_access::setPitch(data.state, -libsumo::Vehicle::getSlope(source.name) * M_PI / 180.0);
 
   data.state.classifications.push_back(utils::classifySumoVehicleType(libsumo::Vehicle::getTypeID(source.name)));
-  data.vehicle_id = source.station_id;  // becomes the station ID of the CAM
+  data.vehicle_id = source.etsi_station_id;  // becomes the station ID of the CAM
   data.length = libsumo::Vehicle::getLength(source.name);
   data.width = libsumo::Vehicle::getWidth(source.name);
   data.height = libsumo::Vehicle::getHeight(source.name);

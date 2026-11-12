@@ -1,5 +1,7 @@
 #include <cmath>
+#include <functional>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -7,12 +9,14 @@
 
 #include <sumo_interface/object_list_source.hpp>
 
+using sumo_interface::defaultEtsiStationId;
 using sumo_interface::fromFrame;
 using sumo_interface::isValidSourceName;
 using sumo_interface::largestStronglyConnectedComponent;
 using sumo_interface::PerceptionRegion;
 using sumo_interface::Point2D;
 using sumo_interface::Pose2D;
+using sumo_interface::toEtsiStationId;
 using sumo_interface::toFrame;
 
 TEST(ToFrame, ExpressesPoseInRotatedAndTranslatedFrame) {
@@ -187,6 +191,20 @@ TEST(SourceName, MustBeUsableAsFrameTopicAndVehicleId) {
   EXPECT_FALSE(isValidSourceName("1rsu"));
   EXPECT_FALSE(isValidSourceName("rsu-1"));
   EXPECT_FALSE(isValidSourceName("rsu/1"));
+}
+
+TEST(EtsiStationId, DefaultIsStableHashOfName) {
+  EXPECT_EQ(defaultEtsiStationId("srisu1"), defaultEtsiStationId("srisu1"));
+  EXPECT_NE(defaultEtsiStationId("srisu1"), defaultEtsiStationId("srisu2"));
+  EXPECT_EQ(defaultEtsiStationId("ego"), static_cast<uint32_t>(std::hash<std::string>{}("ego")));
+}
+
+TEST(EtsiStationId, MustLieWithinRangeOfStandard) {
+  EXPECT_EQ(toEtsiStationId(0), 0u);
+  EXPECT_EQ(toEtsiStationId(1001), 1001u);
+  EXPECT_EQ(toEtsiStationId(4294967295), 4294967295u);
+  EXPECT_THROW(toEtsiStationId(-1), std::invalid_argument);
+  EXPECT_THROW(toEtsiStationId(4294967296), std::invalid_argument);
 }
 
 using Graph = std::map<std::string, std::vector<std::string>>;
