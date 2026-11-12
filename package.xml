@@ -3,13 +3,14 @@
 <package format="3">
 
   <name>sumo_interface</name>
-  <version>1.1.1</version>
+  <version>2.0.0</version>
   <description>ROS 2 interface between the SUMO traffic simulator and ika perception messages</description>
 
   <maintainer email="silas.damaschke@ika.rwth-aachen.de">Silas Damaschke</maintainer>
   <author email="silas.damaschke@ika.rwth-aachen.de">Silas Damaschke</author>
   <author email="guido.linden@ika.rwth-aachen.de">Guido Linden</author>
   <author email="jean-pierre.busch@ika.rwth-aachen.de">Jean-Pierre Busch</author>
+  <author email="lukas.zanger@ika.rwth-aachen.de">Lukas Zanger</author>
 
   <license>Apache-2.0</license>
 

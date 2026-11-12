@@ -407,7 +407,7 @@ void SumoInterface::setup() {
   // Publisher for publishing outgoing messages
   clock_publisher_ = this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 10);
   RCLCPP_INFO(this->get_logger(), "Publishing clock to '%s'", clock_publisher_->get_topic_name());
-  obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/object_list", 10);
+  obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/ego_vehicle/object_list", 10);
   RCLCPP_INFO(this->get_logger(), "Publishing object-list to '%s'", obj_publisher_->get_topic_name());
   global_obj_publisher_ = this->create_publisher<perception_msgs::msg::ObjectList>("~/global_object_list", 10);
   RCLCPP_INFO(this->get_logger(), "Publishing global object-list to '%s'", global_obj_publisher_->get_topic_name());
@@ -443,19 +443,19 @@ void SumoInterface::setup() {
 
   // Setup ego vehicle if enabled
   if (enable_ego_vehicle_) {
-    ego_data_pub_ = this->create_publisher<perception_msgs::msg::EgoData>("~/ego_data", 10);
+    ego_data_pub_ = this->create_publisher<perception_msgs::msg::EgoData>("~/ego_vehicle/ego_data", 10);
     RCLCPP_INFO(this->get_logger(), "Publishing ego data to '%s'", ego_data_pub_->get_topic_name());
-    gnss_pub_ = this->create_publisher<sensor_msgs::msg::NavSatFix>("~/gnss", 10);
+    gnss_pub_ = this->create_publisher<sensor_msgs::msg::NavSatFix>("~/ego_vehicle/gnss", 10);
     RCLCPP_INFO(this->get_logger(), "Publishing GNSS fix to '%s'", gnss_pub_->get_topic_name());
     publishGnssTransform();
     automated_control_sub_ = this->create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
-      "~/controls_automated", 10,
+      "~/ego_vehicle/controls_automated", 10,
       std::bind(&SumoInterface::handleAutomatedControl, this, std::placeholders::_1));
     manual_control_sub_ = this->create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
-      "~/controls_manual", 10,
+      "~/ego_vehicle/controls_manual", 10,
       std::bind(&SumoInterface::handleManualControl, this, std::placeholders::_1));
     manual_control_override_sub_ = this->create_subscription<std_msgs::msg::Bool>(
-      "~/manual_control_override", 10,
+      "~/ego_vehicle/manual_control_override", 10,
       std::bind(&SumoInterface::handleManualControlOverride, this, std::placeholders::_1));
     RCLCPP_INFO(this->get_logger(), "Subscribed to automated control topic: '%s'", automated_control_sub_->get_topic_name());
     RCLCPP_INFO(this->get_logger(), "Subscribed to manual control topic: '%s'", manual_control_sub_->get_topic_name());
@@ -493,9 +493,9 @@ void SumoInterface::setupEtsiItsMessages() {
   }
 
   if (enable_ego_vehicle_) {
-    cpm_pub_ = this->create_publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>("~/cpm", 10);
+    cpm_pub_ = this->create_publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>("~/ego_vehicle/cpm", 10);
     RCLCPP_INFO(this->get_logger(), "Publishing CPM to '%s'", cpm_pub_->get_topic_name());
-    cam_pub_ = this->create_publisher<etsi_its_cam_msgs::msg::CAM>("~/cam", 10);
+    cam_pub_ = this->create_publisher<etsi_its_cam_msgs::msg::CAM>("~/ego_vehicle/cam", 10);
     RCLCPP_INFO(this->get_logger(), "Publishing CAM to '%s'", cam_pub_->get_topic_name());
   }
 

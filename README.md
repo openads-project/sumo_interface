@@ -9,18 +9,18 @@ ROS 2 interface between the SUMO traffic simulator and ika perception messages
 ```mermaid
 flowchart LR
     NODE("sumo_interface")
-    S0:::hidden -->|~/controls_automated| NODE
-    S1:::hidden -->|~/controls_manual| NODE
-    S2:::hidden -->|~/manual_control_override| NODE
-    NODE -->|~/object_list| P0:::hidden
+    S0:::hidden -->|~/ego_vehicle/controls_automated| NODE
+    S1:::hidden -->|~/ego_vehicle/controls_manual| NODE
+    S2:::hidden -->|~/ego_vehicle/manual_control_override| NODE
+    NODE -->|~/ego_vehicle/object_list| P0:::hidden
     NODE -->|~/global_object_list| P1:::hidden
     NODE -->|~/target_frame_fov_object_list| P2:::hidden
-    NODE -->|~/ego_data| P3:::hidden
-    NODE -->|~/gnss| P4:::hidden
+    NODE -->|~/ego_vehicle/ego_data| P3:::hidden
+    NODE -->|~/ego_vehicle/gnss| P4:::hidden
     NODE -->|~/map_info| P5:::hidden
     NODE -->|/clock| P6:::hidden
-    NODE -->|~/cpm| P7:::hidden
-    NODE -->|~/cam| P9:::hidden
+    NODE -->|~/ego_vehicle/cpm| P7:::hidden
+    NODE -->|~/ego_vehicle/cam| P9:::hidden
     NODE -->|~/#lt;source#gt;/object_list| P10:::hidden
     NODE -->|~/#lt;source#gt;/cpm| P11:::hidden
     NODE -->|~/#lt;source#gt;/cam| P12:::hidden
@@ -34,27 +34,27 @@ flowchart LR
 
 | Topic | Type | Description |
 | --- | --- | --- |
-| `~/controls_automated` | `ackermann_msgs/msg/AckermannDriveStamped` | Automated ego control commands (applied unless manual override is active) |
-| `~/controls_manual` | `ackermann_msgs/msg/AckermannDriveStamped` | Manual ego control commands from the manual control GUI |
-| `~/manual_control_override` | `std_msgs/msg/Bool` | Switches ego control between automated and manual commands |
+| `~/ego_vehicle/controls_automated` | `ackermann_msgs/msg/AckermannDriveStamped` | Automated ego control commands (applied unless manual override is active) |
+| `~/ego_vehicle/controls_manual` | `ackermann_msgs/msg/AckermannDriveStamped` | Manual ego control commands from the manual control GUI |
+| `~/ego_vehicle/manual_control_override` | `std_msgs/msg/Bool` | Switches ego control between automated and manual commands |
 
 #### Published Topics
 
 | Topic | Type | Description |
 | --- | --- | --- |
-| `~/object_list` | `perception_msgs/msg/ObjectList` | SUMO vehicles as objects, ego-relative and radius-filtered |
+| `~/ego_vehicle/object_list` | `perception_msgs/msg/ObjectList` | SUMO vehicles as objects, ego-relative and radius-filtered |
 | `~/global_object_list` | `perception_msgs/msg/ObjectList` | All SUMO vehicles as objects in the global map frame |
 | `~/target_frame_fov_object_list` | `perception_msgs/msg/ObjectList` | Objects within a configurable field-of-view radius around a target frame |
-| `~/ego_data` | `perception_msgs/msg/EgoData` | Ego vehicle odometry state (only published if `enable_ego_vehicle` is true) |
-| `~/gnss` | `sensor_msgs/msg/NavSatFix` | Ego vehicle GNSS fix (only published if `enable_ego_vehicle` is true) |
+| `~/ego_vehicle/ego_data` | `perception_msgs/msg/EgoData` | Ego vehicle odometry state (only published if `enable_ego_vehicle` is true) |
+| `~/ego_vehicle/gnss` | `sensor_msgs/msg/NavSatFix` | Ego vehicle GNSS fix (only published if `enable_ego_vehicle` is true) |
 | `~/map_info` | `std_msgs/msg/String` | Name of the loaded SUMO map (latched) |
 | `/clock` | `rosgraph_msgs/msg/Clock` | Simulation clock (SUMO time shifted by `start_unix_time_stamp`) |
-| `~/cpm` | `etsi_its_cpm_ts_msgs/msg/CollectivePerceptionMessage` | `~/object_list` as CPM sent by the ego vehicle (only published if `enable_etsi_its_messages` and `enable_ego_vehicle` are true) |
-| `~/cam` | `etsi_its_cam_msgs/msg/CAM` | `~/ego_data` as CAM (only published if `enable_etsi_its_messages` and `enable_ego_vehicle` are true) |
+| `~/ego_vehicle/cpm` | `etsi_its_cpm_ts_msgs/msg/CollectivePerceptionMessage` | `~/ego_vehicle/object_list` as CPM sent by the ego vehicle (only published if `enable_etsi_its_messages` and `enable_ego_vehicle` are true) |
+| `~/ego_vehicle/cam` | `etsi_its_cam_msgs/msg/CAM` | `~/ego_vehicle/ego_data` as CAM (only published if `enable_etsi_its_messages` and `enable_ego_vehicle` are true) |
 | `~/<source>/object_list` | `perception_msgs/msg/ObjectList` | SUMO vehicles within the perception region of an [object list source](#object-list-sources), in frame `<source>` |
 | `~/<source>/cpm` | `etsi_its_cpm_ts_msgs/msg/CollectivePerceptionMessage` | `~/<source>/object_list` as CPM (only published if `enable_etsi_its_messages` is true) |
 | `~/<source>/perception_region` | `geometry_msgs/msg/PolygonStamped` | Perception region of an object list source in frame `<source>`, with each object list; circles as polygon with 72 nodes (only published if `publish_perception_regions` is true) |
-| `~/<source>/ego_data` | `perception_msgs/msg/EgoData` | Ego data of a connected vehicle source in frame `<source>`, like `~/ego_data` of the ego vehicle |
+| `~/<source>/ego_data` | `perception_msgs/msg/EgoData` | Ego data of a connected vehicle source in frame `<source>`, like `~/ego_vehicle/ego_data` of the ego vehicle |
 | `~/<source>/cam` | `etsi_its_cam_msgs/msg/CAM` | `~/<source>/ego_data` of a connected vehicle source as CAM (only published if `enable_etsi_its_messages` is true) |
 | `~/<source>/route` | `route_planning_msgs/msg/Route` | Planned route of a connected vehicle source in frame `sumo_map` (only published if `connected_vehicle_routes.enabled` is true), see [Connected Vehicle Routes](#connected-vehicle-routes) |
 
@@ -206,17 +206,17 @@ SDL-based GUI for manually driving the ego vehicle (keyboard input).
 | `use_sim_time` | `"true"` | use simulation clock |
 | `map` | `"campus"` | SUMO map name |
 | `ego_spawn_pose` | `"50.787510,6.045938,90.0,wgs84"` | ego spawn pose |
-| `ego_data_topic` | `"~/ego_data"` | topic name for published ego data |
-| `gnss_topic` | `"~/gnss"` | topic name for published GNSS fix |
-| `object_list_topic` | `"~/object_list"` | topic name for published object list |
+| `ego_data_topic` | `"~/ego_vehicle/ego_data"` | topic name for published ego data |
+| `gnss_topic` | `"~/ego_vehicle/gnss"` | topic name for published GNSS fix |
+| `object_list_topic` | `"~/ego_vehicle/object_list"` | topic name for published object list |
 | `global_object_list_topic` | `"~/global_object_list"` | topic name for published global object list |
 | `target_frame_fov_object_list_topic` | `"~/target_frame_fov_object_list"` | topic name for published target-frame FoV object list |
 | `controls_automated_topic` | `"/control/ackermann_trajectory_control/controls"` | topic name for automated ego control commands |
 | `controls_manual_topic` | `"/sumo/manual_control/controls_manual"` | topic name for manual ego control commands |
 | `manual_control_override_topic` | `"/sumo/manual_control_override"` | topic name for manual control override |
 | `map_info_topic` | `"~/map_info"` | topic name for map information |
-| `cpm_topic` | `"~/cpm"` | topic name for published CPM of the object list |
-| `cam_topic` | `"~/cam"` | topic name for published CAM of the ego data |
+| `cpm_topic` | `"~/ego_vehicle/cpm"` | topic name for published CPM of the object list |
+| `cam_topic` | `"~/ego_vehicle/cam"` | topic name for published CAM of the ego data |
 
 ### [`sumo_manual_control.launch.py`](launch/sumo_manual_control.launch.py)
 
