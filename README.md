@@ -27,6 +27,7 @@ flowchart LR
     NODE -->|~/#lt;source#gt;/ego_data| P14:::hidden
     NODE -->|~/#lt;source#gt;/perception_region| P15:::hidden
     NODE -->|~/#lt;source#gt;/route| P13:::hidden
+    SV0:::hidden o-.-o|~/#lt;source#gt;/request_route| NODE
     classDef hidden display: none;
 ```
 
@@ -57,6 +58,16 @@ flowchart LR
 | `~/<source>/ego_data` | `perception_msgs/msg/EgoData` | Ego data of a connected vehicle source in frame `<source>`, like `~/ego_vehicle/ego_data` of the ego vehicle |
 | `~/<source>/cam` | `etsi_its_cam_msgs/msg/CAM` | `~/<source>/ego_data` of a connected vehicle source as CAM (only published if `enable_etsi_its_messages` is true for the source) |
 | `~/<source>/route` | `route_planning_msgs/msg/Route` | Planned route of a connected vehicle source in frame `sumo_map` (only published if `connected_vehicle_routes.enabled` is true for the source), see [Connected Vehicle Routes](#connected-vehicle-routes) |
+
+#### Services
+
+Offered per connected vehicle source if `connected_vehicle_route_requests.enabled` is true for it, see [Connected Vehicle Route Requests](#connected-vehicle-route-requests).
+
+| Service | Type | Description |
+| --- | --- | --- |
+| `~/<source>/request_route` | `plan_route_action_client/srv/RequestRoute` | Sets the route of the connected vehicle: `MODE_ROUTE` (0), `MODE_LOOP` (1), `MODE_RANDOM` (2) or `MODE_RANDOM_CONTINUOUS` (3); replaces the current request |
+| `~/<source>/cancel_route` | `std_srvs/srv/Trigger` | Cancels the current request; the vehicle drives to random destinations again |
+| `~/<source>/get_route_status` | `std_srvs/srv/Trigger` | Status of the current request as `key=value; ...` in `message` |
 
 #### Parameters
 
@@ -104,12 +115,14 @@ flowchart LR
 | `object_list_source_params.<name>.etsi_station_id` | `int` | hash of `<name>` | ETSI ITS station ID of the source (0 to 4294967295), see [Vehicle and Station IDs](#vehicle-and-station-ids) |
 | `object_list_source_params.<name>.perception_region_shape.circular.radius` | `double` | | Radius of a circular perception region in m |
 | `object_list_source_params.<name>.perception_region_shape.polygonal.polygon.x` / `.y` | `double[]` | | Nodes of a polygonal perception region in the source frame in m (at least 3) |
-| `object_list_source_params.<name>.enable_etsi_its_messages` / `.publish_perception_regions` / `.visualize_object_list_sources` / `.connected_vehicle_routes.enabled` | `bool` | value of the parameter of the same name | Outputs of this source, overriding the parameter of the same name; `connected_vehicle_routes.enabled` only for connected vehicles |
+| `object_list_source_params.<name>.enable_etsi_its_messages` / `.publish_perception_regions` / `.visualize_object_list_sources` / `.connected_vehicle_routes.enabled` / `.connected_vehicle_route_requests.enabled` | `bool` | value of the parameter of the same name | Outputs of this source, overriding the parameter of the same name; `connected_vehicle_routes.enabled` and `connected_vehicle_route_requests.enabled` only for connected vehicles |
 | `connected_vehicle_routes.enabled` | `bool` | `true` | Publish the [routes of the connected vehicles](#connected-vehicle-routes); default of each connected vehicle |
 | `connected_vehicle_routes.frequency` | `double` | `10.0` | Maximum frequency of the routes in Hz (at most `objects_frequency`); a route of 320 m is about 70 KiB |
 | `connected_vehicle_routes.sampling_distance` | `double` | `1.0` | Distance between route elements in m |
 | `connected_vehicle_routes.length_ahead` | `double` | `300.0` | Length of the routes ahead of the vehicles in m |
 | `connected_vehicle_routes.length_behind` | `double` | `20.0` | Length of the routes behind the vehicles in m |
+| `connected_vehicle_route_requests.enabled` | `bool` | `true` | Offer the [route request services](#connected-vehicle-route-requests) of the connected vehicles; default of each connected vehicle |
+| `connected_vehicle_route_requests.max_waypoint_distance` | `double` | `5.0` | Maximum distance between a requested waypoint and the lane it is matched to in m |
 
 #### Object List Sources
 
@@ -117,9 +130,9 @@ In addition to the ego vehicle, roadside units and connected vehicles can publis
 
 - **Pose**: the position is given either by `pose.latitude` and `pose.longitude` (WGS84) or by `pose.x` and `pose.y` (SUMO map frame). `pose.yaw` is the direction of the x axis of the source frame in degrees, counter-clockwise from east: 0 is east, 90 is north. As the SUMO map frame is aligned with UTM, east and north refer to the UTM grid. Integer values such as `yaw: 90` are accepted.
 - **Roadside units** (`type: rsu`) are placed at `pose`. A static transform `sumo_map` → `<name>` is published on `/tf_static`.
-- **Connected vehicles** (`type: vehicle`) are spawned at `pose` and driven by SUMO on random routes. Their destinations are the edges of the largest part of the network in which all edges reach each other, so they never drive into roads leaving the map or areas connected only one-way. Their SUMO route is extended to further random destinations while less than `connected_vehicle_routes.length_ahead` + 200 m of it are ahead, so they keep driving and keep their plan. If one leaves the network anyway, e.g. because `pose` lies outside that part, it is respawned at `pose`. The dynamic transform `sumo_map` → `<name>` is published on `/tf` with each object list; its origin is SUMO's vehicle position, the center of the front bumper. Connected vehicles are blue in the SUMO GUI. They count towards `sumo_max_num_vehicles`, but are inserted even if it is reached, which leaves fewer places for the background traffic.
+- **Connected vehicles** (`type: vehicle`) are spawned at `pose` and driven by SUMO on random routes, unless a [route request](#connected-vehicle-route-requests) sets their route. Their destinations are the edges of the largest part of the network in which all edges reach each other, so they never drive into roads leaving the map or areas connected only one-way. Their SUMO route is extended to further random destinations while less than `connected_vehicle_routes.length_ahead` + 200 m of it are ahead, so they keep driving and keep their plan. If one leaves the network anyway, e.g. because `pose` lies outside that part, it is respawned at `pose`. The dynamic transform `sumo_map` → `<name>` is published on `/tf` with each object list; its origin is SUMO's vehicle position, the center of the front bumper. Connected vehicles are blue in the SUMO GUI. They count towards `sumo_max_num_vehicles`, but are inserted even if it is reached, which leaves fewer places for the background traffic.
 - **Perception region**: configure exactly one shape in the source frame (x forward, y left). Either use `perception_region_shape.circular.radius`, or `perception_region_shape.polygonal.polygon.x/y`, like in the CPM generation of the real RITA roadside units. Polygons may be non-convex.
-- **Outputs per source**: `enable_etsi_its_messages`, `publish_perception_regions`, `visualize_object_list_sources` and, for connected vehicles, `connected_vehicle_routes.enabled` apply to all sources, unless set under `object_list_source_params.<name>` for a single source, e.g. to publish CPMs only for some roadside units. The node warns about unknown parameters of a source, e.g. misspelled ones, which have no effect.
+- **Outputs per source**: `enable_etsi_its_messages`, `publish_perception_regions`, `visualize_object_list_sources` and, for connected vehicles, `connected_vehicle_routes.enabled` and `connected_vehicle_route_requests.enabled` apply to all sources, unless set under `object_list_source_params.<name>` for a single source, e.g. to publish CPMs only for some roadside units. The node warns about unknown parameters of a source, e.g. misspelled ones, which have no effect.
 - **ROS**: if `publish_perception_regions` is true for a source, it publishes its perception region as `geometry_msgs/PolygonStamped` on `~/<name>/perception_region`, in frame `<name>` and with the stamp of its object list, e.g. for display in RViz. A circular region is approximated by a regular polygon with 72 nodes.
 - **SUMO GUI**: if `visualize_object_list_sources` is true for a source, a roadside unit is shown as an orange marker with an arrow along the x axis of its frame. The perception region of the source is drawn as a translucent area below the roads, with an outline above the roads where it crosses them. Connected vehicles carry their perception region in blue. The shapes have the type `object_list_source`; the region of a source is the polygon `<name>_perception_region`.
 - **Output**: `~/<name>/object_list` in frame `<name>`, with the station ID of the source as `sensor_id` of each object. If `enable_etsi_its_messages` is true for the source, the node also publishes `~/<name>/cpm`, from an originating RSU or vehicle container. Each CPM contains a sensor information container with one sensor (ID 1, type `undefined`, `shadowingApplies` false, as the simulated sensor is ideal) whose perception region shape is the source's perception region: a circle centred on the CPM reference position, or the polygon rotated from the source frame into the axes of the UTM grid, in which the CPM also gives the perceived objects. Polygons with more than 16 nodes cannot be carried by a CPM and are left out. Connected vehicles additionally publish their ego data on `~/<name>/ego_data` (in frame `<name>`, also if `enable_etsi_its_messages` is false), as CAM on `~/<name>/cam` and, if `connected_vehicle_routes.enabled` is true, their planned route on `~/<name>/route` (see [Connected Vehicle Routes](#connected-vehicle-routes)). CAM and CPMs of a source share its station ID (see [Vehicle and Station IDs](#vehicle-and-station-ids)).
@@ -172,9 +185,43 @@ Each connected vehicle publishes the route it is going to drive as `route_planni
 - **Route elements**: one every `connected_vehicle_routes.sampling_distance` along the suggested lane, from `length_behind` behind to `length_ahead` ahead of the vehicle (a local window, like the routes of `lanelet2_route_planning`). Their `s` is a multiple of the sampling distance of the distance driven by the vehicle, so that elements of consecutive routes coincide. Each element contains the lanes of the edge that the vehicle class may use, left to right, with reference pose on the lane center line, lane boundaries (crossing allowed according to SUMO's lane change permissions), speed limit and the following lane. Within junctions, it contains only the lane the vehicle takes through the junction.
 - **Regulatory elements**: at each junction, in the last element before the stop line, from the state of the link the vehicle takes: traffic lights (movement allowed on green, restricted otherwise, valid until the next switch of the traffic light in ROS time), right of way (major links), yield (minor links, equal priority, zipper) and stop. The positions of signals and signs are not known in SUMO and therefore left empty.
 - **Turn signals**: left or right on the suggested lane within 30 m before and through junctions where the vehicle turns.
-- **Indices**: `current_route_element_idx` is the element right before the vehicle. `starting_route_element_idx` and `destination_route_element_idx` are invalid (`INVALID_ROUTE_ELEMENT_IDX`) unless the vehicle's spawn point or the end of its SUMO route lie within the window, which is rare as the route is extended continuously.
+- **Indices**: `current_route_element_idx` is the element right before the vehicle. `starting_route_element_idx` and `destination_route_element_idx` are invalid (`INVALID_ROUTE_ELEMENT_IDX`) unless the vehicle's spawn point or the end of its SUMO route lie within the window. While the vehicle drives to random destinations this is rare, as the route is extended continuously; it happens when the vehicle approaches the destination of a [route request](#connected-vehicle-route-requests) in `MODE_ROUTE` or `MODE_RANDOM`. While a vehicle is parked at such a destination, it publishes no route.
 
 The geometry is the one of the SUMO network, in which the vehicles drive, so routes and object lists match. Networks imported from OpenStreetMap may deviate from HD maps such as the Lanelet2 maps, and may contain geometry artifacts (e.g. junction lanes that briefly lead backwards), which the routes reproduce.
+
+#### Connected Vehicle Route Requests
+
+Each connected vehicle offers the service `~/<name>/request_route` (`plan_route_action_client/srv/RequestRoute` from [lanelet2_route_planning](https://github.com/openads-project/lanelet2_route_planning)), which sets the route that SUMO drives it on. The request takes the same arguments as the service of `plan_route_action_client`: a mode, WGS84 waypoints including the final destination and a wait time per waypoint (`-1` passes the waypoint, `>= 0` stops there for that many seconds). The route is planned in the SUMO network with SUMO's router; no Lanelet2 map or route planner is involved.
+
+| Mode | Behavior |
+| --- | --- |
+| `MODE_ROUTE` (0) | Drives through the waypoints, stopping at those with a wait time, and parks at the last waypoint until the next request or `cancel_route` |
+| `MODE_LOOP` (1) | Drives through the waypoints, stopping at those with a wait time, and then again from the first waypoint, indefinitely |
+| `MODE_RANDOM` (2) | Drives to a random destination at the end of an edge of the network and parks there until the next request or `cancel_route` |
+| `MODE_RANDOM_CONTINUOUS` (3) | Drives to random destinations, as without request |
+
+- **Validation**: as in `plan_route_action_client`, waypoint requests need `waypoints` and `wait_times` of equal, nonzero length, valid WGS84 coordinates, wait times of `-1` or `>= 0` and a wait time `>= 0` at the last waypoint (also in `MODE_LOOP`); the random modes ignore both arrays. A request is accepted only if all waypoints can be matched to lanes and reached one after the other (in `MODE_LOOP` also the first from the last), otherwise `accepted` is false and `message` gives the reason. A rejected request leaves the current one unchanged.
+- **Matching**: each waypoint is converted to SUMO coordinates and matched to a lane that the vehicle class may use. If it lies on a lane, that lane is used; otherwise, e.g. between the two directions of a road, every edge with a lane within `connected_vehicle_route_requests.max_waypoint_distance` is a candidate, and the candidates that give the shortest route through all waypoints are chosen. Waypoints should therefore be placed on the lane in the direction to drive.
+- **Stops**: SUMO stops the vehicle on the matched lane at the waypoint for its wait time in simulation time (`0` stops without waiting). At the destination of `MODE_ROUTE` and `MODE_RANDOM`, the vehicle parks off the lane, so that other vehicles can pass; after the wait time of the last waypoint, the status changes from `WAITING` to `SUCCEEDED`.
+- **Replacement**: a new request replaces the current one at once, also while the vehicle waits or is parked; the vehicle is rerouted from its current position. `cancel_route` ends the current request; the vehicle then drives to random destinations again. Unlike `plan_route_action_client`, no request is rejected because another one is active.
+- **Respawn**: a request for a vehicle that is not in the network is applied once it is. If a vehicle with a request leaves the network, it is respawned at `pose` and its request is planned again from the next waypoint.
+- **Status**: `~/<name>/get_route_status` returns e.g. `status=WAITING; active=true; mode=LOOP; waypoint_count=3; destination_waypoint=2; wait_remaining_s=3.60; in_network=true`. States are `IDLE` (no request, random destinations), `PLANNING` (waiting for the vehicle to enter the network), `RUNNING`, `WAITING`, `SUCCEEDED` and `FAILED`; waypoints are counted from 1, like in `plan_route_action_client`.
+- **plan_route_panel**: the RViz panel of lanelet2_route_planning can send requests and cancellations with its *Action Client Node* set to `/<namespace>/sumo_interface/<name>`; its parameter lookup and progress display rely on the action client and planner of lanelet2_route_planning and do not work.
+
+```bash
+# MODE_ROUTE: pass a waypoint, then park at the destination after waiting 10 s
+ros2 service call /sumo/sumo_interface/vehicle1/request_route plan_route_action_client/srv/RequestRoute \
+  "{mode: 0, waypoints: [{latitude: 50.7835238, longitude: 6.0507227}, {latitude: 50.7869111, longitude: 6.0505713}], wait_times: [-1.0, 10.0]}"
+# MODE_LOOP: shuttle between the intersection and the roundabout of the campus map, stopping for 5 s at the roundabout
+ros2 service call /sumo/sumo_interface/vehicle2/request_route plan_route_action_client/srv/RequestRoute \
+  "{mode: 1, waypoints: [{latitude: 50.7835238, longitude: 6.0507227}, {latitude: 50.7869111, longitude: 6.0505713}, {latitude: 50.7839852, longitude: 6.0506823}], wait_times: [-1.0, 5.0, 0.0]}"
+# MODE_RANDOM
+ros2 service call /sumo/sumo_interface/vehicle3/request_route plan_route_action_client/srv/RequestRoute "{mode: 2}"
+ros2 service call /sumo/sumo_interface/vehicle1/get_route_status std_srvs/srv/Trigger
+ros2 service call /sumo/sumo_interface/vehicle1/cancel_route std_srvs/srv/Trigger
+```
+
+`plan_route_action_client` is taken from the `request-definition` branch of lanelet2_route_planning (see `.repos`) until `RequestRoute` is released; it requires `lanelet2_map_interface` from lanelet2_map_server at build time.
 
 ### `manual_control`
 

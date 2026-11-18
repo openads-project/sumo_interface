@@ -117,6 +117,7 @@ struct ObjectListSource {
   bool publish_perception_regions = false;   ///< ~/<name>/perception_region
   bool visualize = true;                     ///< draw the source and its perception region in the SUMO GUI
   bool publish_route = false;                ///< ~/<name>/route of a connected vehicle
+  bool route_requests = false;               ///< ~/<name>/request_route etc. of a connected vehicle
 
   // Pose of the source frame in sumo_map; roadside units are always available, connected vehicles while in the network
   bool available = false;

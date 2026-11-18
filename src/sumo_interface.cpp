@@ -249,6 +249,17 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
     route_config_.length_behind = default_route_config.length_behind;
   }
 
+  // Route requests of the connected vehicles
+  this->declareAndLoadParameter("connected_vehicle_route_requests.enabled", enable_connected_vehicle_route_requests_,
+                                "offer route request services for the connected vehicles", false);
+  max_waypoint_distance_ = declareAndLoadNumber(*this, "connected_vehicle_route_requests.max_waypoint_distance",
+                                                max_waypoint_distance_,
+                                                "maximum distance between a requested waypoint and a lane in m");
+  if (max_waypoint_distance_ <= 0.0) {
+    RCLCPP_ERROR(this->get_logger(), "connected_vehicle_route_requests.max_waypoint_distance must be positive, using 5 m");
+    max_waypoint_distance_ = 5.0;
+  }
+
   // After the parameters above, which are the defaults of the output parameters of each source
   loadObjectListSources();
 
@@ -1213,6 +1224,9 @@ ObjectListSource SumoInterface::loadObjectListSource(const std::string &name) {
   if (source.type == ObjectListSource::Type::VEHICLE) {
     source.publish_route = loadOptionalBool(*this, prefix + "connected_vehicle_routes.enabled",
                                             enable_connected_vehicle_routes_, "publish the route");
+    source.route_requests = loadOptionalBool(*this, prefix + "connected_vehicle_route_requests.enabled",
+                                             enable_connected_vehicle_route_requests_,
+                                             "offer route request services");
   }
   if (source.enable_etsi_its_messages && region.shape == PerceptionRegion::Shape::POLYGONAL && !region.toCpmShape(0.0)) {
     RCLCPP_WARN(this->get_logger(), "The perception region of object list source '%s' has %zu nodes, but a CPM can "
@@ -1321,6 +1335,14 @@ void SumoInterface::setupObjectListSources() {
         RCLCPP_INFO(this->get_logger(), "Connected vehicle '%s' publishes its route to '%s'", source->name.c_str(),
                     source->route_pub->get_topic_name());
       }
+      if (source->route_requests) {
+        if (!route_requests_) {
+          route_requests_ = std::make_unique<ConnectedVehicleRouteRequests>(
+            max_waypoint_distance_, requiredRouteLengthAhead(route_config_), this->get_logger());
+        }
+        route_requests_->addVehicle(source->name, source->vehicle_type);
+        createRouteRequestServices(*source);
+      }
     } else {
       source->available = true;
       source->pose_in_map = pose;
@@ -1372,6 +1394,7 @@ void SumoInterface::setupObjectListSources() {
     }
     auto &destinations = connected_vehicle_destinations_[source.vehicle_type];
     destinations = largestStronglyConnectedComponent(successors);
+    if (route_requests_) route_requests_->addVehicleClass(vehicle_class, successors);
     RCLCPP_INFO(this->get_logger(),
                 "%zu destination edges for connected vehicles of type '%s' (class '%s'): the largest part of the network "
                 "in which all edges reach each other, excluding %zu edges usable by the class",
@@ -1380,11 +1403,54 @@ void SumoInterface::setupObjectListSources() {
   }
 }
 
+void SumoInterface::createRouteRequestServices(const ObjectListSource &source) {
+  using RequestRoute = plan_route_action_client::srv::RequestRoute;
+  using Trigger = std_srvs::srv::Trigger;
+  const std::string name = source.name;
+  const std::string vehicle_type = source.vehicle_type;
+  const std::string prefix = "~/" + name + "/";
+
+  // Called between simulation steps by the single-threaded executor, so they may use libsumo
+  auto request_service = this->create_service<RequestRoute>(
+    prefix + "request_route",
+    [this, name, vehicle_type](const std::shared_ptr<RequestRoute::Request> request,
+                               std::shared_ptr<RequestRoute::Response> response) {
+      response->accepted = route_requests_->request(name, *request, connected_vehicle_destinations_[vehicle_type],
+                                                    connected_vehicle_rng_, response->message);
+      if (!response->accepted) {
+        RCLCPP_WARN(this->get_logger(), "Connected vehicle '%s' rejected a route request: %s", name.c_str(),
+                    response->message.c_str());
+      }
+    });
+  auto cancel_service = this->create_service<Trigger>(
+    prefix + "cancel_route",
+    [this, name](const std::shared_ptr<Trigger::Request>, std::shared_ptr<Trigger::Response> response) {
+      response->message = route_requests_->cancel(name);
+      response->success = true;
+    });
+  auto status_service = this->create_service<Trigger>(
+    prefix + "get_route_status",
+    [this, name](const std::shared_ptr<Trigger::Request>, std::shared_ptr<Trigger::Response> response) {
+      try {
+        response->message = route_requests_->status(name);
+        response->success = true;
+      } catch (const std::exception &ex) {
+        response->message = ex.what();
+        response->success = false;
+      }
+    });
+  RCLCPP_INFO(this->get_logger(), "Connected vehicle '%s' accepts route requests on '%s'", name.c_str(),
+              request_service->get_service_name());
+  route_request_services_.push_back(request_service);
+  route_request_services_.push_back(cancel_service);
+  route_request_services_.push_back(status_service);
+}
+
 void SumoInterface::updateConnectedVehicles() {
   if (connected_vehicle_destinations_.empty()) return;
 
   const auto vehicle_ids = libsumo::Vehicle::getIDList();
-  const auto pending_ids = libsumo::Simulation::getPendingVehicles();
+  const auto loaded_ids = libsumo::Vehicle::getLoadedIDList();  // also vehicles that are not on a lane
   const double sim_time = libsumo::Simulation::getTime();
 
   for (auto &source : object_list_sources_) {
@@ -1403,27 +1469,34 @@ void SumoInterface::updateConnectedVehicles() {
         }
       }
       try {
-        if (!extendConnectedVehicleRoute(source.name, connected_vehicle_destinations_[source.vehicle_type],
-                                         connected_vehicle_rng_, requiredRouteLengthAhead(route_config_))) {
+        // Random destinations, unless a route request determines the route
+        const auto &destinations = connected_vehicle_destinations_[source.vehicle_type];
+        const bool random = !route_requests_ || route_requests_->update(source.name, destinations, connected_vehicle_rng_);
+        if (random && !extendConnectedVehicleRoute(source.name, destinations, connected_vehicle_rng_,
+                                                   requiredRouteLengthAhead(route_config_))) {
           RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
                                "No reachable destination found to extend the route of connected vehicle '%s'; is its "
                                "spawn pose in a part of the network from which the destinations cannot be reached?",
                                source.name.c_str());
         }
-      } catch (const libsumo::TraCIException &ex) {
+      } catch (const std::exception &ex) {
         RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
                              "Cannot extend the route of connected vehicle '%s': %s", source.name.c_str(), ex.what());
       }
       continue;
     }
 
-    // Not in the network yet or anymore: (re)spawn it, unless SUMO is still waiting to insert it
+    // Not in the network, but still known to SUMO: waiting for insertion, teleporting or leaving a parking stop, after
+    // which it is not on a lane until the next simulation step
+    if (std::find(loaded_ids.begin(), loaded_ids.end(), source.name) != loaded_ids.end()) continue;
+
+    // Not in the simulation (yet or anymore): (re)spawn it
+    if (route_requests_) route_requests_->vehicleLeft(source.name);
     if (source.region_drawn) {
       source.region_drawn = false;
       removeConnectedVehicleRegion(source);  // in case drawing failed after adding a polygon
     }
-    const bool pending = std::find(pending_ids.begin(), pending_ids.end(), source.name) != pending_ids.end();
-    if (pending || sim_time < source.next_spawn_time) continue;
+    if (sim_time < source.next_spawn_time) continue;
     if (spawnConnectedVehicle(source, this->get_logger())) {
       utils::setVehicleColor(source.name, connected_vehicle_color_, this->get_logger());
     } else {
@@ -1504,6 +1577,8 @@ void SumoInterface::publishConnectedVehicleRoute(ObjectListSource &source, const
     return;
   }
   try {
+    // A vehicle parked at its destination is not on a lane and has no route to drive
+    if (isParking(source.name)) return;
     source.route_pub->publish(route_builder_->build(source.name, rostime, clock_offset_));
     source.last_route_time = time;
   } catch (const std::exception &ex) {

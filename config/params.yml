@@ -58,8 +58,12 @@
       sampling_distance: 1.0             # distance between route elements in m
       length_ahead: 300.0                # route length ahead of the vehicle in m
       length_behind: 20.0                # route length behind the vehicle in m
-    # 'enable_etsi_its_messages', 'visualize_object_list_sources', 'publish_perception_regions' and
-    # 'connected_vehicle_routes.enabled' apply to all sources, unless set under object_list_source_params.<name>.
+    connected_vehicle_route_requests:    # route requests (plan_route_action_client/srv/RequestRoute) on ~/<name>/request_route
+      enabled: true
+      max_waypoint_distance: 5.0         # maximum distance between a requested waypoint and a lane in m
+    # 'enable_etsi_its_messages', 'visualize_object_list_sources', 'publish_perception_regions',
+    # 'connected_vehicle_routes.enabled' and 'connected_vehicle_route_requests.enabled' apply to all sources, unless set
+    # under object_list_source_params.<name>.
     # Uncomment to apply:
     # object_list_sources: ["rsu1", "connected1"]
     # object_list_source_params:
