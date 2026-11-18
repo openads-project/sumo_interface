@@ -3,10 +3,6 @@ repositories:
     type: git
     url: https://github.com/ros-drivers/ackermann_msgs.git
     version: ros2
-  lanelet2_map_server:  # lanelet2_map_interface, required by plan_route_action_client
-    type: git
-    url: https://github.com/openads-project/lanelet2_map_server.git
-    version: v1.2.3
   lanelet2_route_planning:  # plan_route_action_client/srv/RequestRoute; branch until RequestRoute is released
     type: git
     url: https://github.com/openads-project/lanelet2_route_planning.git
