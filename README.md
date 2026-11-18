@@ -221,8 +221,6 @@ ros2 service call /sumo/sumo_interface/vehicle1/get_route_status std_srvs/srv/Tr
 ros2 service call /sumo/sumo_interface/vehicle1/cancel_route std_srvs/srv/Trigger
 ```
 
-`plan_route_action_client` is taken from the `request-definition` branch of lanelet2_route_planning (see `.repos`) until `RequestRoute` is released; it requires `lanelet2_map_interface` from lanelet2_map_server at build time.
-
 ### `manual_control`
 
 ```mermaid
