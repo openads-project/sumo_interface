@@ -104,6 +104,17 @@ class SumoInterface : public rclcpp::Node {
   void simCallback();
 
   /**
+   * @brief Starts the timer for simCallback: every sim_step / realtime_factor wall seconds when SUMO runs alone,
+   * without pause while TraCI clients step SUMO (SUMO then holds each step until they request it)
+   */
+  void startSimTimer();
+
+  /**
+   * @brief Whether an external TraCI client is still connected
+   */
+  bool traciClientsConnected() const;
+
+  /**
    * @brief Initializes the ego vehicle within the SUMO simulation
    */
   void initEgoVehicle();
@@ -234,6 +245,9 @@ class SumoInterface : public rclcpp::Node {
   int traci_server_port_ = 8813;
   int traci_server_num_clients_ = 1;
   double traci_connection_timeout_ = 40.0;
+
+  std::vector<int> traci_sockets_;  // SUMO's sockets for its TraCI clients, the node's own one included
+  bool traci_clients_connected_ = false;  // external TraCI clients step SUMO
 
   // Ego vehicle configuration and state
   bool enable_ego_vehicle_ = false;

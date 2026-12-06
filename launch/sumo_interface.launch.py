@@ -35,6 +35,7 @@ def generate_launch_description():
         DeclareLaunchArgument("use_sim_time", default_value="true", description="use simulation clock"),
         DeclareLaunchArgument("map", default_value="campus", description="SUMO map name (e.g. 'campus')"),
         DeclareLaunchArgument("ego_spawn_pose", default_value="50.787510,6.045938,90.0,wgs84", description="ego spawn pose"),
+        DeclareLaunchArgument("enable_traci_server", default_value="false", description="true when TraCI clients connect to SUMO"),
         *remappable_topics,
     ]
 
@@ -56,7 +57,7 @@ def generate_launch_description():
             executable="sumo_interface",
             namespace=LaunchConfiguration("namespace"),
             name=LaunchConfiguration("name"),
-            parameters=[LaunchConfiguration("params")],
+            parameters=[LaunchConfiguration("params"), {"enable_traci_server": LaunchConfiguration("enable_traci_server")}],
             arguments=["--ros-args", "--log-level", LaunchConfiguration("log_level")],
             remappings=remappings,
             output="screen",
