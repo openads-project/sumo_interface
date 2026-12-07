@@ -65,9 +65,8 @@ struct SourcePose {
 struct PerceptionRegion {
   enum class Shape { CIRCULAR, POLYGONAL };
   Shape shape = Shape::CIRCULAR;
-  double radius = 0.0;            ///< radius of a circular region in m
-  std::vector<double> polygon_x;  ///< x coordinates of the nodes of a polygonal region in m
-  std::vector<double> polygon_y;  ///< y coordinates of the nodes of a polygonal region in m
+  double radius = 0.0;           ///< radius of a circular region in m
+  std::vector<Point2D> polygon;  ///< nodes of a polygonal region in m
 
   /**
    * @brief Whether a point given in the source frame lies within the region
@@ -175,6 +174,13 @@ bool spawnConnectedVehicle(const ObjectListSource &source, const rclcpp::Logger 
  */
 std::vector<std::string> largestStronglyConnectedComponent(
   const std::map<std::string, std::vector<std::string>> &successors);
+
+/**
+ * @brief The SUMO network as directed graph for a vehicle class, as input for largestStronglyConnectedComponent
+ *
+ * @return the non-internal edges with a lane that allows the class, each with the edges the class can drive to next
+ */
+std::map<std::string, std::vector<std::string>> edgeSuccessors(const std::string &vehicle_class);
 
 /**
  * @brief Extends the route of a connected vehicle by routes to random destinations while it is shorter than required

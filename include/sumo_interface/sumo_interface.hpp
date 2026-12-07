@@ -228,18 +228,9 @@ class SumoInterface : public rclcpp::Node {
   void publishObjectListSources(const std::vector<VehicleSnapshot> &vehicles, const builtin_interfaces::msg::Time &rostime);
 
   /**
-   * @brief Creates ego data of a connected vehicle in its own frame, as input for its CAM
-   */
-  /**
    * @brief Publishes the route of a connected vehicle in sumo_map, at most with the configured frequency
    */
   void publishConnectedVehicleRoute(ObjectListSource &source, const builtin_interfaces::msg::Time &rostime);
-
-  /**
-   * @brief Ego data of a connected vehicle in its own frame, published on ~/<name>/ego_data and sent as its CAM
-   */
-  perception_msgs::msg::EgoData createConnectedVehicleData(const ObjectListSource &source,
-                                                           const builtin_interfaces::msg::Time &rostime) const;
 
   /**
    * @brief Handles incoming automated ego control commands

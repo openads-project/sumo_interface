@@ -156,7 +156,6 @@ class ConnectedVehicleRouteBuilder {
   struct Segment;
 
   const Lane &lane(const std::string &lane_id);
-  bool allows(const Lane &lane, const std::string &vehicle_class) const;
   const std::vector<const Lane *> &drivableLanes(const std::string &edge, const std::string &vehicle_class);
   std::string trafficLightOfLink(const std::string &from_lane, const Link &link);
 

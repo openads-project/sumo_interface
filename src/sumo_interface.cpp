@@ -76,6 +76,42 @@ perception_msgs::msg::Object placeObject(perception_msgs::msg::Object object,
   return object;
 }
 
+/// Ego data of a SUMO vehicle at the origin of its own frame, without its motion
+perception_msgs::msg::EgoData createEgoData(const std::string &vehicle_id, const std::string &frame_id,
+                                            uint32_t station_id, const builtin_interfaces::msg::Time &stamp) {
+  perception_msgs::msg::EgoData data;
+  data.header.stamp = stamp;
+  data.header.frame_id = frame_id;
+  perception_msgs::object_access::initializeState(data.state, perception_msgs::msg::EGO::MODEL_ID);
+  data.state.header = data.header;
+  perception_msgs::object_access::setX(data.state, 0.0);
+  perception_msgs::object_access::setY(data.state, 0.0);
+  perception_msgs::object_access::setZ(data.state, 0.0);
+  perception_msgs::object_access::setRoll(data.state, 0.0);
+  perception_msgs::object_access::setYaw(data.state, 0.0);
+  // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
+  perception_msgs::object_access::setPitch(data.state, -libsumo::Vehicle::getSlope(vehicle_id) * M_PI / 180.0);
+  data.state.classifications.push_back(utils::classifySumoVehicleType(libsumo::Vehicle::getTypeID(vehicle_id)));
+  data.vehicle_id = station_id;  // becomes the station ID of the CAM
+  data.length = libsumo::Vehicle::getLength(vehicle_id);
+  data.width = libsumo::Vehicle::getWidth(vehicle_id);
+  data.height = libsumo::Vehicle::getHeight(vehicle_id);
+  return data;
+}
+
+/// Ego data of a connected vehicle in its own frame, published on ~/<name>/ego_data and sent as its CAM
+perception_msgs::msg::EgoData createConnectedVehicleData(const ObjectListSource &source,
+                                                         const builtin_interfaces::msg::Time &stamp) {
+  auto data = createEgoData(source.name, source.name, source.etsi_station_id, stamp);
+  const double speed = libsumo::Vehicle::getSpeed(source.name);
+  perception_msgs::object_access::setVelLon(data.state, speed);
+  perception_msgs::object_access::setVelLat(data.state, libsumo::Vehicle::getLateralSpeed(source.name));
+  perception_msgs::object_access::setAccLon(data.state, libsumo::Vehicle::getAcceleration(source.name));
+  perception_msgs::object_access::setYawRate(data.state, source.yaw_rate);
+  perception_msgs::object_access::setStandstill(data, speed <= EGO_STANDSTILL_THRESHOLD);
+  return data;
+}
+
 constexpr double CONNECTED_VEHICLE_RESPAWN_DELAY = 5.0;  // s between failed spawn attempts of a connected vehicle
 
 // s of simulation time between checks of the route length ahead of a connected vehicle. Each check extends the route to
@@ -646,8 +682,7 @@ void SumoInterface::simCallback() {
   double sim_time = libsumo::Simulation::getTime();
   RCLCPP_DEBUG(this->get_logger(), "SUMO simulation time: %f", sim_time);
   rosgraph_msgs::msg::Clock clock_msg;
-  // SUMO time in whole nanoseconds, rounded, shifted by the offset to the ROS time
-  clock_msg.clock = rclcpp::Time(std::llround(sim_time * 1e9), RCL_ROS_TIME) + clock_offset_;
+  clock_msg.clock = utils::sumoToRosTime(sim_time, clock_offset_);
   clock_publisher_->publish(clock_msg);
   
   // Publish object list at specified frequency
@@ -1083,18 +1118,7 @@ std::optional<perception_msgs::msg::EgoData> SumoInterface::publishEgoData(const
     return std::nullopt;
   }
 
-  perception_msgs::msg::EgoData ego_msg;
-  ego_msg.header.stamp = rostime;
-  ego_msg.header.frame_id = "ego_vehicle";
-
-  perception_msgs::object_access::initializeState(ego_msg.state, perception_msgs::msg::EGO::MODEL_ID);
-  ego_msg.state.header = ego_msg.header;
-
-  perception_msgs::object_access::setX(ego_msg.state, 0.0);
-  perception_msgs::object_access::setY(ego_msg.state, 0.0);
-  perception_msgs::object_access::setZ(ego_msg.state, 0.0);
-  perception_msgs::object_access::setRoll(ego_msg.state, 0.0);
-  perception_msgs::object_access::setYaw(ego_msg.state, 0.0);
+  auto ego_msg = createEgoData(ego_vehicle_id_, "ego_vehicle", ego_etsi_station_id_, rostime);
   perception_msgs::object_access::setVelLon(ego_msg.state, ego_current_speed_);
   perception_msgs::object_access::setVelLat(ego_msg.state, 0.0);
   perception_msgs::object_access::setAccLon(ego_msg.state, ego_current_accel_);
@@ -1103,17 +1127,6 @@ std::optional<perception_msgs::msg::EgoData> SumoInterface::publishEgoData(const
   perception_msgs::object_access::setSteeringAngleAck(ego_msg.state, ego_current_steering_angle_);
   perception_msgs::object_access::setSteeringAngleRateAck(ego_msg.state, ego_current_steering_rate_);
   perception_msgs::object_access::setStandstill(ego_msg, ego_is_standstill_);
-  // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
-  perception_msgs::object_access::setPitch(ego_msg.state, -libsumo::Vehicle::getSlope(ego_vehicle_id_) * M_PI / 180.0);
-
-  auto type = libsumo::Vehicle::getTypeID(ego_vehicle_id_);
-  ego_msg.state.classifications.push_back(utils::classifySumoVehicleType(type));
-  ego_msg.vehicle_id = ego_etsi_station_id_;  // becomes the station ID of the CAM
-  ego_msg.length = libsumo::Vehicle::getLength(ego_vehicle_id_);
-  ego_msg.width = libsumo::Vehicle::getWidth(ego_vehicle_id_);
-  ego_msg.height = libsumo::Vehicle::getHeight(ego_vehicle_id_);
-
-
   ego_data_pub_->publish(ego_msg);
 
   // Publish sensor_msgs/NavSatFix
@@ -1288,13 +1301,13 @@ ObjectListSource SumoInterface::loadObjectListSource(const std::string &name) {
     if (region.radius <= 0.0) throw std::invalid_argument("radius must be positive");
   } else {
     region.shape = PerceptionRegion::Shape::POLYGONAL;
-    region.polygon_x = toNumbers(polygon_x, polygonal + "x");
-    region.polygon_y = toNumbers(polygon_y, polygonal + "y");
-    if (region.polygon_x.size() != region.polygon_y.size() || region.polygon_x.size() < 3) {
+    const auto xs = toNumbers(polygon_x, polygonal + "x");
+    const auto ys = toNumbers(polygon_y, polygonal + "y");
+    if (xs.size() != ys.size() || xs.size() < 3) {
       throw std::invalid_argument("the polygon needs at least 3 nodes with as many x as y coordinates, got " +
-                                  std::to_string(region.polygon_x.size()) + " x and " +
-                                  std::to_string(region.polygon_y.size()) + " y");
+                                  std::to_string(xs.size()) + " x and " + std::to_string(ys.size()) + " y");
     }
+    for (std::size_t i = 0; i < xs.size(); ++i) region.polygon.push_back(Point2D{xs[i], ys[i]});
   }
 
   // Outputs: the parameters of the same name for all sources, unless set for this source
@@ -1312,7 +1325,7 @@ ObjectListSource SumoInterface::loadObjectListSource(const std::string &name) {
   }
   if (source.enable_etsi_its_messages && region.shape == PerceptionRegion::Shape::POLYGONAL && !region.toCpmShape(0.0)) {
     RCLCPP_WARN(this->get_logger(), "The perception region of object list source '%s' has %zu nodes, but a CPM can "
-                "only carry %u: its CPMs do not include the perception region", name.c_str(), region.polygon_x.size(),
+                "only carry %u: its CPMs do not include the perception region", name.c_str(), region.polygon.size(),
                 static_cast<unsigned>(etsi_its_cpm_ts_msgs::msg::PolygonalShape::POLYGON_MAX_SIZE));
   }
 
@@ -1443,29 +1456,7 @@ void SumoInterface::setupObjectListSources() {
   for (const auto &source : object_list_sources_) {
     if (source.type != ObjectListSource::Type::VEHICLE || connected_vehicle_destinations_.count(source.vehicle_type)) continue;
     const std::string vehicle_class = libsumo::VehicleType::getVehicleClass(source.vehicle_type);
-    const auto allows_class = [&vehicle_class](const std::string &lane_id) {
-      const auto allowed = libsumo::Lane::getAllowed(lane_id);  // empty if all classes are allowed
-      const auto disallowed = libsumo::Lane::getDisallowed(lane_id);
-      return allowed.empty() ? std::find(disallowed.begin(), disallowed.end(), vehicle_class) == disallowed.end()
-                             : std::find(allowed.begin(), allowed.end(), vehicle_class) != allowed.end();
-    };
-    std::map<std::string, std::vector<std::string>> successors;  // edges usable by the class and where it can go next
-    for (const auto &edge : libsumo::Edge::getIDList()) {
-      if (utils::isInternalEdge(edge)) continue;
-      bool usable = false;
-      std::vector<std::string> next_edges;
-      for (int lane = 0; lane < libsumo::Edge::getLaneNumber(edge); ++lane) {
-        const std::string lane_id = edge + "_" + std::to_string(lane);
-        if (!allows_class(lane_id)) continue;
-        usable = true;
-        for (const auto &link : libsumo::Lane::getLinks(lane_id)) {
-          if (allows_class(link.approachedLane) && (link.approachedInternal.empty() || allows_class(link.approachedInternal))) {
-            next_edges.push_back(libsumo::Lane::getEdgeID(link.approachedLane));
-          }
-        }
-      }
-      if (usable) successors.emplace(edge, std::move(next_edges));
-    }
+    const auto successors = edgeSuccessors(vehicle_class);
     auto &destinations = connected_vehicle_destinations_[source.vehicle_type];
     destinations = largestStronglyConnectedComponent(successors);
     RCLCPP_INFO(this->get_logger(),
@@ -1536,7 +1527,8 @@ void SumoInterface::publishObjectListSources(const std::vector<VehicleSnapshot> 
   const double time = rclcpp::Time(rostime).seconds();
 
   for (auto &source : object_list_sources_) {
-    if (source.type == ObjectListSource::Type::VEHICLE) {
+    const bool is_vehicle = source.type == ObjectListSource::Type::VEHICLE;
+    if (is_vehicle) {
       const auto vehicle = std::find_if(vehicles.begin(), vehicles.end(),
                                         [&source](const VehicleSnapshot &v) { return v.id == source.name; });
       source.available = vehicle != vehicles.end();
@@ -1577,21 +1569,20 @@ void SumoInterface::publishObjectListSources(const std::vector<VehicleSnapshot> 
       source.perception_region_pub->publish(region);
     }
 
-    if (source.type == ObjectListSource::Type::RSU) {
-      if (!source.enable_etsi_its_messages) continue;
-      publishCpm(object_list, etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_RSU_CONTAINER,
-                 source.etsi_station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM",
-                 source.perception_region.toCpmShape(source.pose_in_map.yaw));
-    } else {
-      // Like the ego vehicle, a connected vehicle publishes its ego data and sends it as CAM
-      const auto ego_data = createConnectedVehicleData(source, rostime);
-      source.ego_data_pub->publish(ego_data);
-      if (!source.enable_etsi_its_messages) continue;
-      publishCpm(object_list, etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_VEHICLE_CONTAINER,
-                 source.etsi_station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM",
-                 source.perception_region.toCpmShape(source.pose_in_map.yaw));
-      publishCam(ego_data, source.cam_pub, "ego data of '" + source.name + "' to CAM");
+    // Like the ego vehicle, a connected vehicle publishes its ego data and sends it as CAM
+    std::optional<perception_msgs::msg::EgoData> ego_data;
+    if (is_vehicle) {
+      ego_data = createConnectedVehicleData(source, rostime);
+      source.ego_data_pub->publish(*ego_data);
     }
+    if (!source.enable_etsi_its_messages) continue;
+    using Container = etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer;
+    publishCpm(object_list,
+               is_vehicle ? Container::CHOICE_CONTAINER_DATA_ORIGINATING_VEHICLE_CONTAINER
+                          : Container::CHOICE_CONTAINER_DATA_ORIGINATING_RSU_CONTAINER,
+               source.etsi_station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM",
+               source.perception_region.toCpmShape(source.pose_in_map.yaw));
+    if (ego_data) publishCam(*ego_data, source.cam_pub, "ego data of '" + source.name + "' to CAM");
   }
 }
 
@@ -1609,36 +1600,6 @@ void SumoInterface::publishConnectedVehicleRoute(ObjectListSource &source, const
     RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
                          "Cannot build the route of connected vehicle '%s': %s", source.name.c_str(), ex.what());
   }
-}
-
-perception_msgs::msg::EgoData SumoInterface::createConnectedVehicleData(const ObjectListSource &source,
-                                                                        const builtin_interfaces::msg::Time &rostime) const {
-  perception_msgs::msg::EgoData data;
-  data.header.stamp = rostime;
-  data.header.frame_id = source.name;
-
-  // The vehicle is at the origin of its own frame
-  perception_msgs::object_access::initializeState(data.state, perception_msgs::msg::EGO::MODEL_ID);
-  data.state.header = data.header;
-  perception_msgs::object_access::setX(data.state, 0.0);
-  perception_msgs::object_access::setY(data.state, 0.0);
-  perception_msgs::object_access::setZ(data.state, 0.0);
-  perception_msgs::object_access::setYaw(data.state, 0.0);
-  const double speed = libsumo::Vehicle::getSpeed(source.name);
-  perception_msgs::object_access::setVelLon(data.state, speed);
-  perception_msgs::object_access::setVelLat(data.state, libsumo::Vehicle::getLateralSpeed(source.name));
-  perception_msgs::object_access::setAccLon(data.state, libsumo::Vehicle::getAcceleration(source.name));
-  perception_msgs::object_access::setYawRate(data.state, source.yaw_rate);
-  perception_msgs::object_access::setStandstill(data, speed <= EGO_STANDSTILL_THRESHOLD);
-  // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
-  perception_msgs::object_access::setPitch(data.state, -libsumo::Vehicle::getSlope(source.name) * M_PI / 180.0);
-
-  data.state.classifications.push_back(utils::classifySumoVehicleType(libsumo::Vehicle::getTypeID(source.name)));
-  data.vehicle_id = source.etsi_station_id;  // becomes the station ID of the CAM
-  data.length = libsumo::Vehicle::getLength(source.name);
-  data.width = libsumo::Vehicle::getWidth(source.name);
-  data.height = libsumo::Vehicle::getHeight(source.name);
-  return data;
 }
 
 bool SumoInterface::wouldCollide(double x, double y, double yaw) const {

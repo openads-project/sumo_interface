@@ -19,6 +19,10 @@ using sumo_interface::Pose2D;
 using sumo_interface::toEtsiStationId;
 using sumo_interface::toFrame;
 
+// Field of view of the RITA roadside sensors (etsi_its_v2x_generation, params.cpm.rita_intersection.yml)
+const std::vector<Point2D> RITA_SENSOR_POLYGON{{-14.437, -36.705}, {25.474, -34.216}, {14.893, -2.832}, {14.893, 2.832},
+                                               {25.474, 36.705},   {-14.437, 36.705}, {-0.447, 2.832},  {-0.447, -2.832}};
+
 TEST(ToFrame, ExpressesPoseInRotatedAndTranslatedFrame) {
   const Pose2D frame{10.0, 5.0, M_PI / 2};  // x axis of the frame points north
 
@@ -65,21 +69,19 @@ TEST(PerceptionRegion, CircularOutlineLiesOnCircle) {
 TEST(PerceptionRegion, PolygonalOutlineIsPolygon) {
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::POLYGONAL;
-  region.polygon_x = {0.0, 60.0, 60.0, 0.0};
-  region.polygon_y = {-10.0, -40.0, 40.0, 10.0};
+  region.polygon = {{0.0, -10.0}, {60.0, -40.0}, {60.0, 40.0}, {0.0, 10.0}};
   const auto outline = region.outline();
   ASSERT_EQ(outline.size(), 4u);
   for (std::size_t i = 0; i < outline.size(); ++i) {
-    EXPECT_EQ(outline[i].x, region.polygon_x[i]);
-    EXPECT_EQ(outline[i].y, region.polygon_y[i]);
+    EXPECT_EQ(outline[i].x, region.polygon[i].x);
+    EXPECT_EQ(outline[i].y, region.polygon[i].y);
   }
 }
 
 TEST(PerceptionRegion, PolygonMsgMatchesOutline) {
   PerceptionRegion polygonal;
   polygonal.shape = PerceptionRegion::Shape::POLYGONAL;
-  polygonal.polygon_x = {-14.437, 25.474, 14.893, 14.893, 25.474, -14.437, -0.447, -0.447};
-  polygonal.polygon_y = {-36.705, -34.216, -2.832, 2.832, 36.705, 36.705, 2.832, -2.832};
+  polygonal.polygon = RITA_SENSOR_POLYGON;
   PerceptionRegion circular;
   circular.shape = PerceptionRegion::Shape::CIRCULAR;
   circular.radius = 75.0;
@@ -113,8 +115,7 @@ TEST(PerceptionRegion, CpmShapeOfCircleIsCentredCircle) {
 TEST(PerceptionRegion, CpmShapeOfPolygonIsRotatedIntoMapAxes) {
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::POLYGONAL;
-  region.polygon_x = {0.0, 60.0, 60.0, 0.0};
-  region.polygon_y = {-10.0, -40.0, 40.0, 10.0};
+  region.polygon = {{0.0, -10.0}, {60.0, -40.0}, {60.0, 40.0}, {0.0, 10.0}};
 
   const auto shape = region.toCpmShape(M_PI / 2);  // source frame x axis points north
   ASSERT_TRUE(shape.has_value());
@@ -123,13 +124,12 @@ TEST(PerceptionRegion, CpmShapeOfPolygonIsRotatedIntoMapAxes) {
   const auto &nodes = shape->polygonal.polygon.array;
   ASSERT_EQ(nodes.size(), 4u);
   for (std::size_t i = 0; i < nodes.size(); ++i) {  // (x, y) -> (-y, x), in cm
-    EXPECT_EQ(nodes[i].x_coordinate.value, static_cast<int16_t>(std::lround(-region.polygon_y[i] * 100.0)));
-    EXPECT_EQ(nodes[i].y_coordinate.value, static_cast<int16_t>(std::lround(region.polygon_x[i] * 100.0)));
+    EXPECT_EQ(nodes[i].x_coordinate.value, static_cast<int16_t>(std::lround(-region.polygon[i].y * 100.0)));
+    EXPECT_EQ(nodes[i].y_coordinate.value, static_cast<int16_t>(std::lround(region.polygon[i].x * 100.0)));
     EXPECT_FALSE(nodes[i].z_coordinate_is_present);
   }
 
-  region.polygon_x = {0.0, 400.0, 0.0};  // beyond the 327.67 m a CPM can carry
-  region.polygon_y = {0.0, 0.0, -400.0};
+  region.polygon = {{0.0, 0.0}, {400.0, 0.0}, {0.0, -400.0}};  // beyond the 327.67 m a CPM can carry
   const auto clamped = region.toCpmShape(0.0)->polygonal.polygon.array;
   EXPECT_EQ(clamped[1].x_coordinate.value, etsi_its_cpm_ts_msgs::msg::CartesianCoordinate::POSITIVE_OUT_OF_RANGE);
   EXPECT_EQ(clamped[2].y_coordinate.value, etsi_its_cpm_ts_msgs::msg::CartesianCoordinate::NEGATIVE_OUT_OF_RANGE);
@@ -139,12 +139,10 @@ TEST(PerceptionRegion, CpmShapeOmitsPolygonWithTooManyNodes) {
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::POLYGONAL;
   for (int i = 0; i < 17; ++i) {
-    region.polygon_x.push_back(10.0 * std::cos(2.0 * M_PI * i / 17));
-    region.polygon_y.push_back(10.0 * std::sin(2.0 * M_PI * i / 17));
+    region.polygon.push_back(Point2D{10.0 * std::cos(2.0 * M_PI * i / 17), 10.0 * std::sin(2.0 * M_PI * i / 17)});
   }
   EXPECT_FALSE(region.toCpmShape(0.0).has_value());
-  region.polygon_x.pop_back();
-  region.polygon_y.pop_back();
+  region.polygon.pop_back();
   EXPECT_TRUE(region.toCpmShape(0.0).has_value());  // 16 nodes are allowed
 }
 
@@ -160,8 +158,7 @@ TEST(PerceptionRegion, CircularIncludesBoundary) {
 TEST(PerceptionRegion, PolygonalConvex) {
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::POLYGONAL;
-  region.polygon_x = {0.0, 10.0, 10.0, 0.0};
-  region.polygon_y = {-5.0, -5.0, 5.0, 5.0};
+  region.polygon = {{0.0, -5.0}, {10.0, -5.0}, {10.0, 5.0}, {0.0, 5.0}};
   EXPECT_TRUE(region.contains(5.0, 0.0));
   EXPECT_TRUE(region.contains(9.9, 4.9));
   EXPECT_FALSE(region.contains(-0.1, 0.0));
@@ -169,11 +166,9 @@ TEST(PerceptionRegion, PolygonalConvex) {
 }
 
 TEST(PerceptionRegion, PolygonalNonConvexRitaSensor) {
-  // Field of view of the RITA roadside sensors (etsi_its_v2x_generation, params.cpm.rita_intersection.yml)
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::POLYGONAL;
-  region.polygon_x = {-14.437, 25.474, 14.893, 14.893, 25.474, -14.437, -0.447, -0.447};
-  region.polygon_y = {-36.705, -34.216, -2.832, 2.832, 36.705, 36.705, 2.832, -2.832};
+  region.polygon = RITA_SENSOR_POLYGON;
   EXPECT_TRUE(region.contains(5.0, 0.0));     // narrow strip along the x axis
   EXPECT_TRUE(region.contains(20.0, 20.0));
   EXPECT_TRUE(region.contains(-5.0, 20.0));

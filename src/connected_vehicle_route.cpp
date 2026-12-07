@@ -27,9 +27,7 @@ constexpr int MAX_EDGES_BEHIND = 5;
 constexpr std::size_t MAX_VIA_LANES = 10;
 constexpr int UNREACHABLE = std::numeric_limits<int>::max() / 4;
 
-bool isInternal(const std::string &id) {
-  return !id.empty() && id.front() == ':';
-}
+using utils::isInternalEdge;
 
 bool contains(const std::vector<std::string> &values, const std::string &value) {
   return std::find(values.begin(), values.end(), value) != values.end();
@@ -240,7 +238,7 @@ const ConnectedVehicleRouteBuilder::Lane &ConnectedVehicleRouteBuilder::lane(con
   Lane lane;
   lane.id = lane_id;
   lane.edge = libsumo::Lane::getEdgeID(lane_id);
-  if (!isInternal(lane_id)) {
+  if (!isInternalEdge(lane_id)) {
     try {
       lane.index = std::stoi(lane_id.substr(lane_id.rfind('_') + 1));
     } catch (const std::exception &) {
@@ -262,19 +260,15 @@ const ConnectedVehicleRouteBuilder::Lane &ConnectedVehicleRouteBuilder::lane(con
     link.direction = connection.direction;
     // Internal lanes from the via lane of the connection to the lane it leads to
     std::string via = connection.approachedInternal;
-    while (isInternal(via) && link.via_lanes.size() < MAX_VIA_LANES && !contains(link.via_lanes, via)) {
+    while (isInternalEdge(via) && link.via_lanes.size() < MAX_VIA_LANES && !contains(link.via_lanes, via)) {
       link.via_lanes.push_back(via);
       const auto next = libsumo::Lane::getLinks(via);
       if (next.empty()) break;
-      via = isInternal(next.front().approachedInternal) ? next.front().approachedInternal : next.front().approachedLane;
+      via = isInternalEdge(next.front().approachedInternal) ? next.front().approachedInternal : next.front().approachedLane;
     }
     lane.links.push_back(std::move(link));
   }
   return lanes_.emplace(lane_id, std::move(lane)).first->second;
-}
-
-bool ConnectedVehicleRouteBuilder::allows(const Lane &lane, const std::string &vehicle_class) const {
-  return lane.allowed.empty() ? !contains(lane.disallowed, vehicle_class) : contains(lane.allowed, vehicle_class);
 }
 
 const std::vector<const ConnectedVehicleRouteBuilder::Lane *> &ConnectedVehicleRouteBuilder::drivableLanes(
@@ -286,7 +280,7 @@ const std::vector<const ConnectedVehicleRouteBuilder::Lane *> &ConnectedVehicleR
   std::vector<const Lane *> drivable;
   for (int index = 0; index < libsumo::Edge::getLaneNumber(edge); ++index) {
     const Lane &candidate = lane(edge + "_" + std::to_string(index));
-    if (allows(candidate, vehicle_class)) drivable.push_back(&candidate);
+    if (utils::allowsVehicleClass(candidate.allowed, candidate.disallowed, vehicle_class)) drivable.push_back(&candidate);
   }
   return drivable_lanes_.emplace(key, std::move(drivable)).first->second;
 }
@@ -318,7 +312,7 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
   if (vehicle_lane_id.empty() || route_index < 0 || route_index >= static_cast<int>(route_edges.size())) {
     throw std::runtime_error("the vehicle is not on a lane of its route");
   }
-  const bool on_junction = isInternal(vehicle_lane_id);
+  const bool on_junction = isInternalEdge(vehicle_lane_id);
   const Lane &vehicle_lane = lane(vehicle_lane_id);
   // Positions on lanes refer to their SUMO length, which may differ from the length of their shape
   const double vehicle_offset = vehicle_lane.length > 0.0
@@ -341,7 +335,7 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
   std::size_t first_edge = static_cast<std::size_t>(route_index);
   if (on_junction) {
     std::string lane_id = vehicle_lane_id;
-    while (isInternal(lane_id) && ahead.size() < MAX_VIA_LANES) {
+    while (isInternalEdge(lane_id) && ahead.size() < MAX_VIA_LANES) {
       ahead.push_back(junctionSegment(lane_id, ""));
       const auto &links = lane(lane_id).links;
       if (links.empty()) throw std::runtime_error("the junction lane " + lane_id + " has no successor");
@@ -415,7 +409,7 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
     for (std::size_t l = 0; l < drivable.size() && !found; ++l) {
       for (const auto &link : drivable[l]->links) {
         auto vias_end = link.via_lanes.end();
-        if (isInternal(first_lane_id)) {
+        if (isInternalEdge(first_lane_id)) {
           vias_end = std::find(link.via_lanes.begin(), link.via_lanes.end(), first_lane_id);
           if (vias_end == link.via_lanes.end()) continue;
           for (auto &segment : ahead) {  // the junction the vehicle is on belongs to this link
@@ -617,9 +611,8 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
     if (regulation->is_traffic_light) {
       const std::string tls = trafficLightOfLink(from_lane, *segment.link);
       if (!tls.empty()) {
-        const double next_switch = libsumo::TrafficLight::getNextSwitch(tls);  // SUMO time in s
         regulatory_element.has_validity_stamp = true;
-        regulatory_element.validity_stamp = rclcpp::Time(static_cast<int64_t>(std::llround(next_switch * 1e9))) + clock_offset;
+        regulatory_element.validity_stamp = utils::sumoToRosTime(libsumo::TrafficLight::getNextSwitch(tls), clock_offset);
       }
     }
 
