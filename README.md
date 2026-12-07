@@ -224,8 +224,8 @@ SDL-based GUI for manually driving the ego vehicle (keyboard input).
 | `use_sim_time` | `"true"` | use simulation clock |
 | `map` | `"campus"` | SUMO map name |
 | `ego_spawn_pose` | `"50.787510,6.045938,90.0,wgs84"` | ego spawn pose |
-| `enable_traci_server` | `"false"` | `true` enables the TraCI server for external clients, see [TraCI Clients](#traci-clients) |
 | `ego_data_topic` | `"~/ego_data"` | topic name for published ego data |
+| `enable_traci_server` | `"false"` | `true` enables the TraCI server for external clients, see [TraCI Clients](#traci-clients) |
 | `gnss_topic` | `"~/gnss"` | topic name for published GNSS fix |
 | `object_list_topic` | `"~/object_list"` | topic name for published object list |
 | `global_object_list_topic` | `"~/global_object_list"` | topic name for published global object list |
@@ -251,7 +251,7 @@ SDL-based GUI for manually driving the ego vehicle (keyboard input).
 
 ## TraCI Clients
 
-By default, SUMO runs alone: the node advances it by `sim_step` every `sim_step / realtime_factor` wall seconds. With `enable_traci_server:=true`, external TraCI clients, e.g. [simulation_time_controller](https://github.com/openads-project/simulation_time_controller), can connect on `traci_server_port`. SUMO's multi-client rules then apply to every client:
+By default, SUMO runs standalone: `sumo_interface` advances SUMO by `sim_step` every `sim_step / realtime_factor` wall seconds. With `enable_traci_server:=true`, external TraCI clients, e.g. [simulation_time_controller](https://github.com/openads-project/simulation_time_controller), can connect on `traci_server_port`. SUMO's multi-client rules then apply to every client:
 
 - **Connect at the start:** SUMO waits up to 40 s for `traci_server_num_clients` clients and accepts no later ones. The node keeps a TraCI client of its own with order 0, so each client has to call `setOrder` with another order first.
 - **Keep stepping:** SUMO moves on only once every client has asked for the next step, so every client has to keep calling `simulationStep`, even one that only reads or sets values. A client that stops stepping halts SUMO.
