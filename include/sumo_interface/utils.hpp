@@ -146,6 +146,9 @@ bool isInternalEdge(const std::string &edge_id);
 bool allowsVehicleClass(const std::vector<std::string> &allowed, const std::vector<std::string> &disallowed,
                         const std::string &vehicle_class);
 
+/// Whether a lane of the SUMO network allows a vehicle class.
+bool laneAllowsVehicleClass(const std::string &lane_id, const std::string &vehicle_class);
+
 std::optional<std::string> resolveToNonInternalLane(const std::string &lane_id);
 
 perception_msgs::msg::ObjectClassification classifySumoVehicleType(const std::string &sumo_type);

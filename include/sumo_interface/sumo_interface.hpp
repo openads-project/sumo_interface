@@ -220,7 +220,7 @@ class SumoInterface : public rclcpp::Node {
    * @brief Creates the services ~/<name>/request_route, ~/<name>/cancel_route and ~/<name>/get_route_status of a
    *        connected vehicle
    */
-  void createRouteRequestServices(const ObjectListSource &source);
+  void createRouteRequestServices(ObjectListSource &source);
 
   /**
    * @brief Respawns connected vehicles that left the network, extends their routes before they reach the end, follows
@@ -390,7 +390,6 @@ class SumoInterface : public rclcpp::Node {
   bool enable_connected_vehicle_route_requests_ = true;  // default of each connected vehicle
   double max_waypoint_distance_ = 5.0;  // m between a requested waypoint and the lane it is matched to
   std::unique_ptr<ConnectedVehicleRouteRequests> route_requests_;
-  std::vector<rclcpp::ServiceBase::SharedPtr> route_request_services_;
 
   // TraCI server configuration
   bool enable_traci_server_ = false;

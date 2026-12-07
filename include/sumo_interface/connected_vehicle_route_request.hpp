@@ -18,7 +18,8 @@ using RouteRequest = plan_route_action_client::srv::RequestRoute::Request;
 
 /**
  * @brief Checks a route request like plan_route_action_client: known mode and, for the waypoint modes, nonempty arrays
- *        of equal length, valid WGS84 coordinates, wait times of -1 or >= 0 and a final waypoint with a wait time
+ *        of equal length, valid WGS84 latitudes and longitudes (the altitude is ignored), wait times of -1 or >= 0 and
+ *        a final waypoint with a wait time
  *
  * @return error message, or nullopt if the request is valid
  */
@@ -164,6 +165,7 @@ class ConnectedVehicleRouteRequests {
   };
 
   enum class Status { IDLE, PLANNING, RUNNING, WAITING, SUCCEEDED, FAILED };
+  static constexpr const char *STATUS_NAMES[] = {"IDLE", "PLANNING", "RUNNING", "WAITING", "SUCCEEDED", "FAILED"};
 
   struct VehicleState {
     std::string vehicle_type;
@@ -271,8 +273,8 @@ class ConnectedVehicleRouteRequests {
   /// Whether the vehicle is in the network and on its route
   static bool isInNetwork(const std::string &vehicle_id);
 
-  /// Length of the route ahead of the vehicle in m, without junctions
-  double routeLengthAhead(const std::string &vehicle_id) const;
+  /// Length of the route ahead of the vehicle in m, without junctions, summed only until it reaches limit
+  double routeLengthAhead(const std::string &vehicle_id, double limit) const;
 
   double edgeLength(const std::string &edge) const;
 

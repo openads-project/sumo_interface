@@ -262,8 +262,7 @@ std::vector<std::string> largestStronglyConnectedComponent(
 
 std::map<std::string, std::vector<std::string>> edgeSuccessors(const std::string &vehicle_class) {
   const auto allows_class = [&vehicle_class](const std::string &lane_id) {
-    return utils::allowsVehicleClass(libsumo::Lane::getAllowed(lane_id), libsumo::Lane::getDisallowed(lane_id),
-                                     vehicle_class);
+    return utils::laneAllowsVehicleClass(lane_id, vehicle_class);
   };
   std::map<std::string, std::vector<std::string>> successors;
   for (const auto &edge : libsumo::Edge::getIDList()) {
@@ -285,14 +284,32 @@ std::map<std::string, std::vector<std::string>> edgeSuccessors(const std::string
   return successors;
 }
 
+std::optional<std::vector<std::string>> routeToRandomEdge(const std::string &from, const std::vector<std::string> &edges,
+                                                          const std::string &vehicle_type, std::mt19937 &rng,
+                                                          const std::function<bool(const std::string &)> &skip) {
+  constexpr int MAX_ATTEMPTS = 20;
+  if (edges.empty()) return std::nullopt;
+  std::uniform_int_distribution<std::size_t> pick(0, edges.size() - 1);
+  for (int attempt = 0; attempt < MAX_ATTEMPTS; ++attempt) {
+    const std::string &to = edges[pick(rng)];
+    if (to == from || skip(to)) continue;
+    try {
+      auto route = libsumo::Simulation::findRoute(from, to, vehicle_type).edges;
+      if (!route.empty()) return route;
+    } catch (const libsumo::TraCIException &) {
+      // not reachable
+    }
+  }
+  return std::nullopt;
+}
+
 bool extendConnectedVehicleRoute(const std::string &vehicle_id, const std::vector<std::string> &edges, std::mt19937 &rng,
                                  double min_length_ahead) {
   if (edges.empty() || libsumo::Vehicle::getRouteIndex(vehicle_id) < 0) return true;  // not inserted yet
 
-  constexpr int MAX_ATTEMPTS = 20;
+  constexpr int MAX_EXTENSIONS = 20;
   std::string vehicle_type;  // looked up only once the route needs an extension
-  std::uniform_int_distribution<std::size_t> pick(0, edges.size() - 1);
-  for (int attempt = 0; attempt < MAX_ATTEMPTS; ++attempt) {
+  for (int extension = 0; extension < MAX_EXTENSIONS; ++extension) {
     const auto route = libsumo::Vehicle::getRoute(vehicle_id);
     const int route_index = libsumo::Vehicle::getRouteIndex(vehicle_id);
     const std::string &last_edge = route.back();
@@ -301,13 +318,13 @@ bool extendConnectedVehicleRoute(const std::string &vehicle_id, const std::vecto
     if (length_ahead != libsumo::INVALID_DOUBLE_VALUE && length_ahead >= min_length_ahead) return true;
     if (vehicle_type.empty()) vehicle_type = libsumo::Vehicle::getTypeID(vehicle_id);
 
-    // Append the route from the end of the current route to a random destination
-    const std::string &target = edges[pick(rng)];
-    if (std::find(route.begin() + route_index, route.end(), target) != route.end()) continue;
-    const auto extension = libsumo::Simulation::findRoute(last_edge, target, vehicle_type);
-    if (extension.edges.size() < 2) continue;  // not reachable
+    // Append the route from the end of the current route to a random destination that is not on it yet
+    const auto path = routeToRandomEdge(last_edge, edges, vehicle_type, rng, [&](const std::string &edge) {
+      return std::find(route.begin() + route_index, route.end(), edge) != route.end();
+    });
+    if (!path) return false;
     std::vector<std::string> extended(route.begin() + route_index, route.end());
-    extended.insert(extended.end(), extension.edges.begin() + 1, extension.edges.end());
+    extended.insert(extended.end(), path->begin() + 1, path->end());
     try {
       libsumo::Vehicle::setRoute(vehicle_id, extended);
     } catch (const libsumo::TraCIException &) {

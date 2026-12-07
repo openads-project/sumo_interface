@@ -1490,7 +1490,7 @@ void SumoInterface::setupObjectListSources() {
   }
 }
 
-void SumoInterface::createRouteRequestServices(const ObjectListSource &source) {
+void SumoInterface::createRouteRequestServices(ObjectListSource &source) {
   using RequestRoute = plan_route_action_client::srv::RequestRoute;
   using Trigger = std_srvs::srv::Trigger;
   const std::string name = source.name;
@@ -1528,9 +1528,7 @@ void SumoInterface::createRouteRequestServices(const ObjectListSource &source) {
     });
   RCLCPP_INFO(this->get_logger(), "Connected vehicle '%s' accepts route requests on '%s'", name.c_str(),
               request_service->get_service_name());
-  route_request_services_.push_back(request_service);
-  route_request_services_.push_back(cancel_service);
-  route_request_services_.push_back(status_service);
+  source.route_request_services = {request_service, cancel_service, status_service};
 }
 
 void SumoInterface::updateConnectedVehicles() {

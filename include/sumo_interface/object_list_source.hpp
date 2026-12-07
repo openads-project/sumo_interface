@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <random>
@@ -137,6 +138,7 @@ struct ObjectListSource {
   rclcpp::Publisher<perception_msgs::msg::EgoData>::SharedPtr ego_data_pub;  ///< connected vehicles only
   rclcpp::Publisher<geometry_msgs::msg::PolygonStamped>::SharedPtr perception_region_pub;  ///< if enabled
   rclcpp::Publisher<route_planning_msgs::msg::Route>::SharedPtr route_pub;  ///< connected vehicles only
+  std::vector<rclcpp::ServiceBase::SharedPtr> route_request_services;  ///< ~/<name>/request_route etc. if enabled
 };
 
 /**
@@ -182,6 +184,16 @@ std::vector<std::string> largestStronglyConnectedComponent(
  * @return the non-internal edges with a lane that allows the class, each with the edges the class can drive to next
  */
 std::map<std::string, std::vector<std::string>> edgeSuccessors(const std::string &vehicle_class);
+
+/**
+ * @brief Route from an edge to a reachable random one of the given edges, trying up to 20 of them
+ *
+ * @param skip whether an edge must not be picked, e.g. because it is already on the route
+ * @return route from from to the picked edge, nullopt if none of the tried edges was reachable
+ */
+std::optional<std::vector<std::string>> routeToRandomEdge(const std::string &from, const std::vector<std::string> &edges,
+                                                          const std::string &vehicle_type, std::mt19937 &rng,
+                                                          const std::function<bool(const std::string &)> &skip);
 
 /**
  * @brief Extends the route of a connected vehicle by routes to random destinations while it is shorter than required

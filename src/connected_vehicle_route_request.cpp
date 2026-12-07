@@ -11,6 +11,7 @@
 #include <libsumo/libsumo.h>
 
 #include <sumo_interface/connected_vehicle_route.hpp>
+#include <sumo_interface/utils.hpp>
 
 namespace sumo_interface {
 
@@ -18,24 +19,12 @@ namespace {
 
 constexpr double PARKING_DURATION = 1e7;        // s, parking at the destination of a request until the next request
 constexpr std::size_t MAX_CANDIDATES = 4;       // candidate edges per waypoint
-constexpr int MAX_RANDOM_ATTEMPTS = 20;         // attempts to find a reachable random destination
 constexpr int MAX_LOOP_EXTENSIONS = 10;         // loops appended per simulation step
 constexpr double POSITION_TOLERANCE = 1.0;      // m before a waypoint from which it counts as reached
 constexpr double MIN_STOP_POSITION = 0.1;       // m from the start of a lane, as SUMO stops need a positive length
 constexpr double DESTINATION_END_OFFSET = 1.0;  // m before the end of the edge of a random destination
 constexpr int STOP_STATE_STOPPED = 1;           // bits of libsumo::Vehicle::getStopState
 constexpr int STOP_STATE_PARKING = 2;
-
-bool isInternal(const std::string &id) {
-  return !id.empty() && id.front() == ':';
-}
-
-bool laneAllows(const std::string &lane_id, const std::string &vehicle_class) {
-  const auto allowed = libsumo::Lane::getAllowed(lane_id);  // empty if all classes are allowed
-  const auto disallowed = libsumo::Lane::getDisallowed(lane_id);
-  return allowed.empty() ? std::find(disallowed.begin(), disallowed.end(), vehicle_class) == disallowed.end()
-                         : std::find(allowed.begin(), allowed.end(), vehicle_class) != allowed.end();
-}
 
 std::string waypointName(std::size_t index) {
   return "Waypoint " + std::to_string(index);
@@ -44,12 +33,6 @@ std::string waypointName(std::size_t index) {
 std::string unreachableMessage(std::size_t index, bool from_vehicle) {
   return waypointName(index) + " cannot be reached from " +
          (from_vehicle ? std::string("the vehicle position.") : "waypoint " + std::to_string(index - 1) + ".");
-}
-
-std::string formatNumber(double value) {
-  std::ostringstream stream;
-  stream << value;
-  return stream.str();
 }
 
 bool isWaypointMode(uint8_t mode) {
@@ -71,8 +54,9 @@ std::optional<std::string> validateRouteRequest(const RouteRequest &request) {
   }
   for (std::size_t i = 0; i < request.waypoints.size(); ++i) {
     const auto &point = request.waypoints[i];
-    if (!std::isfinite(point.latitude) || !std::isfinite(point.longitude) || !std::isfinite(point.altitude) ||
-        std::abs(point.latitude) > 90.0 || std::abs(point.longitude) > 180.0) {
+    // The altitude is not used, so it may be NaN, which GeoPoint uses for an unknown altitude
+    if (!std::isfinite(point.latitude) || !std::isfinite(point.longitude) || std::abs(point.latitude) > 90.0 ||
+        std::abs(point.longitude) > 180.0) {
       return waypointName(i) + " has invalid WGS84 coordinates.";
     }
     const float wait = request.wait_times[i];
@@ -141,7 +125,7 @@ void ConnectedVehicleRouteRequests::addVehicleClass(const std::string &vehicle_c
     const std::string &edge = entry.first;
     for (int index = 0; index < libsumo::Edge::getLaneNumber(edge); ++index) {
       const std::string lane_id = edge + "_" + std::to_string(index);
-      if (!laneAllows(lane_id, vehicle_class)) continue;
+      if (!utils::laneAllowsVehicleClass(lane_id, vehicle_class)) continue;
       LaneGeometry lane;
       lane.edge = edge;
       lane.index = index;
@@ -236,8 +220,10 @@ std::vector<MatchedWaypoint> ConnectedVehicleRouteRequests::candidates(const Net
 
   const auto &chosen = inside.empty() ? near : inside;
   if (chosen.empty()) {
-    throw std::runtime_error(waypointName(index) + " is not within " + formatNumber(max_waypoint_distance_) +
-                             " m of a lane usable by vehicle class '" + vehicle_class + "'.");
+    std::ostringstream message;
+    message << waypointName(index) << " is not within " << max_waypoint_distance_
+            << " m of a lane usable by vehicle class '" << vehicle_class << "'.";
+    throw std::runtime_error(message.str());
   }
   std::vector<MatchedWaypoint> result;
   for (const auto &entry : chosen) result.push_back(entry.second);
@@ -374,20 +360,17 @@ ConnectedVehicleRouteRequests::Plan ConnectedVehicleRouteRequests::planCycle(
 std::optional<MatchedWaypoint> ConnectedVehicleRouteRequests::randomDestination(
   const Network &network, const std::string &vehicle_type, const Start &start, const std::vector<std::string> &destinations,
   std::mt19937 &rng) const {
-  if (destinations.empty()) return std::nullopt;
-  std::uniform_int_distribution<std::size_t> pick(0, destinations.size() - 1);
-  for (int attempt = 0; attempt < MAX_RANDOM_ATTEMPTS; ++attempt) {
-    const std::string &edge = destinations[pick(rng)];
+  const auto route = routeToRandomEdge(start.edge, destinations, vehicle_type, rng, [&network](const std::string &edge) {
     const auto lanes = network.lanes_of_edge.find(edge);
-    if (edge == start.edge || lanes == network.lanes_of_edge.end() || lanes->second.empty()) continue;
-    MatchedWaypoint destination;
-    destination.edge = edge;
-    destination.lane_index = lanes->second.front();  // rightmost usable lane
-    destination.pos = std::max(0.0, libsumo::Lane::getLength(edge + "_" + std::to_string(destination.lane_index)) -
-                                      DESTINATION_END_OFFSET);
-    if (leg(network, vehicle_type, start.edge, start.pos, destination.edge, destination.pos)) return destination;
-  }
-  return std::nullopt;
+    return lanes == network.lanes_of_edge.end() || lanes->second.empty();
+  });
+  if (!route) return std::nullopt;
+  MatchedWaypoint destination;
+  destination.edge = route->back();
+  destination.lane_index = network.lanes_of_edge.at(destination.edge).front();  // rightmost usable lane
+  const std::string lane_id = destination.edge + "_" + std::to_string(destination.lane_index);
+  destination.pos = std::max(0.0, libsumo::Lane::getLength(lane_id) - DESTINATION_END_OFFSET);
+  return destination;
 }
 
 ConnectedVehicleRouteRequests::Start ConnectedVehicleRouteRequests::currentStart(const std::string &vehicle_id) const {
@@ -398,7 +381,7 @@ ConnectedVehicleRouteRequests::Start ConnectedVehicleRouteRequests::currentStart
 
   Start start;
   const std::string road = libsumo::Vehicle::getRoadID(vehicle_id);
-  if (isInternal(road)) {
+  if (utils::isInternalEdge(road)) {
     // On a junction, the route index still refers to the edge before it: plan from the edge after the junction
     if (route_index + 1 >= route.size()) throw std::runtime_error("The vehicle is on a junction at the end of its route.");
     start.prefix = {route[route_index]};
@@ -527,7 +510,7 @@ void ConnectedVehicleRouteRequests::addStops(const std::string &vehicle_id, Vehi
   }
 }
 
-double ConnectedVehicleRouteRequests::routeLengthAhead(const std::string &vehicle_id) const {
+double ConnectedVehicleRouteRequests::routeLengthAhead(const std::string &vehicle_id, double limit) const {
   // Sums the edge lengths, as getDrivingDistance measures to the first occurrence of an edge, which is not the end of a
   // route that passes an edge repeatedly
   const auto route = libsumo::Vehicle::getRoute(vehicle_id);
@@ -539,13 +522,16 @@ double ConnectedVehicleRouteRequests::routeLengthAhead(const std::string &vehicl
       pos != libsumo::INVALID_DOUBLE_VALUE) {
     length = std::max(0.0, edgeLength(route[static_cast<std::size_t>(index)]) - pos);
   }
-  for (std::size_t i = static_cast<std::size_t>(index) + 1; i < route.size(); ++i) length += edgeLength(route[i]);
+  for (std::size_t i = static_cast<std::size_t>(index) + 1; i < route.size() && length < limit; ++i) {
+    length += edgeLength(route[i]);
+  }
   return length;
 }
 
 void ConnectedVehicleRouteRequests::extendLoop(const std::string &vehicle_id, VehicleState &vehicle) {
   if (vehicle.cycle.size() < 2) return;
-  for (int extension = 0; extension < MAX_LOOP_EXTENSIONS && routeLengthAhead(vehicle_id) < min_length_ahead_;
+  for (int extension = 0;
+       extension < MAX_LOOP_EXTENSIONS && routeLengthAhead(vehicle_id, min_length_ahead_) < min_length_ahead_;
        ++extension) {
     const auto route = libsumo::Vehicle::getRoute(vehicle_id);
     const int index = libsumo::Vehicle::getRouteIndex(vehicle_id);
@@ -585,7 +571,7 @@ void ConnectedVehicleRouteRequests::updateProgress(const std::string &vehicle_id
     const auto &waypoint = vehicle.waypoints[visit.waypoint];
     bool reached = absolute > visit.route_index;
     if (!reached && absolute == visit.route_index) {
-      if (isInternal(road)) {
+      if (utils::isInternalEdge(road)) {
         reached = true;  // on the junction after the edge
       } else if (road == waypoint.edge && pos != libsumo::INVALID_DOUBLE_VALUE) {
         reached = pos >= waypoint.pos - POSITION_TOLERANCE;
@@ -712,11 +698,8 @@ std::string ConnectedVehicleRouteRequests::status(const std::string &vehicle_id)
   const VehicleState *vehicle = state(vehicle_id);
   if (!vehicle) return "status=UNAVAILABLE; message=Route requests are not enabled for this vehicle.";
 
-  static const std::map<Status, std::string> names{{Status::IDLE, "IDLE"},           {Status::PLANNING, "PLANNING"},
-                                                   {Status::RUNNING, "RUNNING"},     {Status::WAITING, "WAITING"},
-                                                   {Status::SUCCEEDED, "SUCCEEDED"}, {Status::FAILED, "FAILED"}};
   std::ostringstream status;
-  status << std::fixed << std::setprecision(2) << "status=" << names.at(vehicle->status)
+  status << std::fixed << std::setprecision(2) << "status=" << STATUS_NAMES[static_cast<int>(vehicle->status)]
          << "; active=" << (vehicle->mode && vehicle->status != Status::FAILED ? "true" : "false");
   if (vehicle->mode) status << "; mode=" << routeRequestModeName(*vehicle->mode);
   if (vehicle->mode && isWaypointMode(*vehicle->mode)) {

@@ -63,9 +63,13 @@ TEST(ValidateRouteRequest, RejectsInvalidCoordinates) {
   request.waypoints[1].latitude = 50.0;
   request.waypoints[0].longitude = -181.0;
   EXPECT_EQ(sumo_interface::validateRouteRequest(request), "Waypoint 0 has invalid WGS84 coordinates.");
-  request.waypoints[0].longitude = 6.0;
-  request.waypoints[0].altitude = std::numeric_limits<double>::infinity();
-  EXPECT_EQ(sumo_interface::validateRouteRequest(request), "Waypoint 0 has invalid WGS84 coordinates.");
+}
+
+TEST(ValidateRouteRequest, IgnoresAltitude) {
+  auto request = waypointRequest(RouteRequest::MODE_ROUTE, {-1.0f, 0.0f});
+  request.waypoints[0].altitude = std::numeric_limits<double>::quiet_NaN();  // unknown altitude
+  request.waypoints[1].altitude = std::numeric_limits<double>::infinity();
+  EXPECT_FALSE(sumo_interface::validateRouteRequest(request));
 }
 
 TEST(ValidateRouteRequest, RejectsInvalidWaitTimes) {
