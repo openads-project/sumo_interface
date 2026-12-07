@@ -34,9 +34,22 @@ double requiredRouteLengthAhead(const RouteConfig &config);
 double polylineLength(const std::vector<Point2D> &polyline);
 
 /**
+ * @brief Length of a polyline up to each of its points, starting with 0 at the first point
+ */
+std::vector<double> cumulativeLengths(const std::vector<Point2D> &polyline);
+
+/**
  * @brief Point and direction at a distance along a polyline, clamped to its ends
  */
 Pose2D poseOnPolyline(const std::vector<Point2D> &polyline, double offset);
+
+/**
+ * @brief Point and direction at a distance along a polyline, clamped to its ends, found by binary search
+ *
+ * @param cumulative_lengths cumulativeLengths of the polyline
+ */
+Pose2D poseOnPolyline(const std::vector<Point2D> &polyline, const std::vector<double> &cumulative_lengths,
+                      double offset);
 
 /**
  * @brief Lanes of an edge on the route, as input for planLanes
@@ -126,7 +139,7 @@ class ConnectedVehicleRouteBuilder {
     std::string edge;
     int index = 0;  ///< SUMO index, 0 is the rightmost lane
     std::vector<Point2D> shape;
-    double shape_length = 0.0;
+    std::vector<double> cumulative_lengths;  ///< length of the shape up to each of its points
     double length = 0.0;  ///< SUMO length, which positions on the lane refer to
     double width = 0.0;
     double max_speed = 0.0;
@@ -135,18 +148,20 @@ class ConnectedVehicleRouteBuilder {
     std::vector<std::string> change_left;   ///< vehicle classes that may change to the left neighbor
     std::vector<std::string> change_right;  ///< vehicle classes that may change to the right neighbor
     std::vector<Link> links;
+
+    double shapeLength() const { return cumulative_lengths.empty() ? 0.0 : cumulative_lengths.back(); }
+    Pose2D poseAt(double offset) const { return poseOnPolyline(shape, cumulative_lengths, offset); }
   };
 
   struct Segment;
 
   const Lane &lane(const std::string &lane_id);
-  bool allows(const Lane &lane, const std::string &vehicle_class) const;
-  std::vector<std::string> drivableLanes(const std::string &edge, const std::string &vehicle_class);
+  const std::vector<const Lane *> &drivableLanes(const std::string &edge, const std::string &vehicle_class);
   std::string trafficLightOfLink(const std::string &from_lane, const Link &link);
 
   RouteConfig config_;
-  std::map<std::string, Lane> lanes_;
-  std::map<std::string, std::vector<std::string>> drivable_lanes_;  // per edge and vehicle class
+  std::map<std::string, Lane> lanes_;  // never erased, so pointers to its lanes stay valid
+  std::map<std::string, std::vector<const Lane *>> drivable_lanes_;  // per edge and vehicle class
   std::optional<std::map<std::string, std::string>> traffic_lights_;  // traffic light per controlled link
 };
 

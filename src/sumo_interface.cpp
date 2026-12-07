@@ -1,6 +1,11 @@
 #include <sumo_interface/sumo_interface.hpp>
 
 #include <etsi_its_msgs_utils/cpm_ts_access.hpp>
+#include <thread>
+
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 namespace utils = sumo_interface::utils;
 
@@ -71,7 +76,47 @@ perception_msgs::msg::Object placeObject(perception_msgs::msg::Object object,
   return object;
 }
 
+/// Ego data of a SUMO vehicle at the origin of its own frame, without its motion
+perception_msgs::msg::EgoData createEgoData(const std::string &vehicle_id, const std::string &frame_id,
+                                            uint32_t station_id, const builtin_interfaces::msg::Time &stamp) {
+  perception_msgs::msg::EgoData data;
+  data.header.stamp = stamp;
+  data.header.frame_id = frame_id;
+  perception_msgs::object_access::initializeState(data.state, perception_msgs::msg::EGO::MODEL_ID);
+  data.state.header = data.header;
+  perception_msgs::object_access::setX(data.state, 0.0);
+  perception_msgs::object_access::setY(data.state, 0.0);
+  perception_msgs::object_access::setZ(data.state, 0.0);
+  perception_msgs::object_access::setRoll(data.state, 0.0);
+  perception_msgs::object_access::setYaw(data.state, 0.0);
+  // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
+  perception_msgs::object_access::setPitch(data.state, -libsumo::Vehicle::getSlope(vehicle_id) * M_PI / 180.0);
+  data.state.classifications.push_back(utils::classifySumoVehicleType(libsumo::Vehicle::getTypeID(vehicle_id)));
+  data.vehicle_id = station_id;  // becomes the station ID of the CAM
+  data.length = libsumo::Vehicle::getLength(vehicle_id);
+  data.width = libsumo::Vehicle::getWidth(vehicle_id);
+  data.height = libsumo::Vehicle::getHeight(vehicle_id);
+  return data;
+}
+
+/// Ego data of a connected vehicle in its own frame, published on ~/<name>/ego_data and sent as its CAM
+perception_msgs::msg::EgoData createConnectedVehicleData(const ObjectListSource &source,
+                                                         const builtin_interfaces::msg::Time &stamp) {
+  auto data = createEgoData(source.name, source.name, source.etsi_station_id, stamp);
+  const double speed = libsumo::Vehicle::getSpeed(source.name);
+  perception_msgs::object_access::setVelLon(data.state, speed);
+  perception_msgs::object_access::setVelLat(data.state, libsumo::Vehicle::getLateralSpeed(source.name));
+  perception_msgs::object_access::setAccLon(data.state, libsumo::Vehicle::getAcceleration(source.name));
+  perception_msgs::object_access::setYawRate(data.state, source.yaw_rate);
+  perception_msgs::object_access::setStandstill(data, speed <= EGO_STANDSTILL_THRESHOLD);
+  return data;
+}
+
 constexpr double CONNECTED_VEHICLE_RESPAWN_DELAY = 5.0;  // s between failed spawn attempts of a connected vehicle
+
+// s of simulation time between checks of the route length ahead of a connected vehicle. Each check extends the route to
+// requiredRouteLengthAhead, of which the vehicle uses up only a few meters until the next check.
+constexpr double CONNECTED_VEHICLE_ROUTE_CHECK_INTERVAL = 0.1;
 
 /// Declares a parameter of any type if it is set, e.g. in the parameter file, and returns its value (NOT_SET otherwise)
 rclcpp::ParameterValue declareIfSet(rclcpp::Node &node, const std::string &name, const std::string &description) {
@@ -155,6 +200,48 @@ double declareAndLoadNumber(rclcpp::Node &node, const std::string &name, double 
   }
 }
 
+// Requests of the node's own TraCI client, as TraCI messages (big-endian: length, command length, command id, content):
+// setOrder(0), as simulation_time_controller uses 1, then a step to 1e9 s, a time SUMO never reaches. So the client
+// never holds a step, but keeps SUMO running after the other clients (SUMO stops for good once its last client closed).
+constexpr unsigned char OWN_TRACI_CLIENT_REQUESTS[] = {0, 0, 0, 10, 6, libsumo::CMD_SETORDER, 0, 0, 0, 0,
+                                                       0, 0, 0, 14, 10, libsumo::CMD_SIMSTEP, 0x41, 0xCD, 0xCD, 0x65, 0, 0, 0, 0};
+
+// Connects the node's own TraCI client, retrying until SUMO's TraCI server listens, and sends its requests. The
+// connection stays open as long as the node runs; SUMO's replies are never read.
+void connectOwnTraciClient(const int port) {
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(static_cast<uint16_t>(port));
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  while (true) {
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (connect(fd, reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) == 0) {
+      send(fd, OWN_TRACI_CLIENT_REQUESTS, sizeof(OWN_TRACI_CLIENT_REQUESTS), MSG_NOSIGNAL);
+      return;
+    }
+    ::close(fd);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+}
+
+// Whether fd is a socket of SUMO's TraCI server, i.e. has the local port traci_port. If SUMO has closed it and the
+// descriptor is reused, the new socket has another local port.
+bool isTraciServerSocket(const int fd, const int traci_port) {
+  sockaddr_in addr{};
+  socklen_t len = sizeof(addr);
+  return getsockname(fd, reinterpret_cast<sockaddr *>(&addr), &len) == 0 && addr.sin_family == AF_INET &&
+         ntohs(addr.sin_port) == traci_port;
+}
+
+// Hands every message already queued for the subscription to the callback, ahead of the executor
+template <typename SubscriptionT, typename CallbackT>
+void takeQueued(const SubscriptionT &subscription, const CallbackT &callback) {
+  using MessageT = typename SubscriptionT::element_type::ROSMessageType;
+  MessageT msg;
+  rclcpp::MessageInfo info;
+  while (subscription && subscription->take(msg, info)) callback(std::make_shared<MessageT>(msg));
+}
+
 }  // namespace
 
 
@@ -172,9 +259,10 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
                                 "maximum number of vehicles in the network at the same time, including the ego and connected vehicles", false);
   this->declareAndLoadParameter("sumo_rerouting_period", sumo_rerouting_period_,
                                 "SUMO device.rerouting.period in seconds (0 = at departure only, disables the cyclic rerouting)", false);
-  this->declareAndLoadParameter("start_unix_time_stamp", start_unix_time_stamp_,
-                                "offset in seconds added to the SUMO time to obtain the ROS time, e.g. the Unix time required "
-                                "by ETSI ITS messages (< 0 uses the wall-clock time at simulation start)", false);
+  start_unix_time_stamp_ = declareAndLoadNumber(*this, "start_unix_time_stamp", start_unix_time_stamp_,
+                                                "offset in seconds added to the SUMO time to obtain the ROS time, e.g. the "
+                                                "Unix time required by ETSI ITS messages (< 0 uses the wall-clock time at "
+                                                "simulation start)");
 
   // TraCI server parameters
   this->declareAndLoadParameter("enable_traci_server", enable_traci_server_, "enable the embedded TraCI server for remote clients", false);
@@ -401,7 +489,7 @@ void SumoInterface::setup() {
     cmd.emplace_back("--remote-port");
     cmd.emplace_back(std::to_string(traci_server_port_));
     cmd.emplace_back("--num-clients");
-    cmd.emplace_back(std::to_string(traci_server_num_clients_));
+    cmd.emplace_back(std::to_string(traci_server_num_clients_ + 1));  // and the node's own client
 
     if (traci_server_num_clients_ > 0) {
         RCLCPP_INFO(this->get_logger(),
@@ -417,6 +505,8 @@ void SumoInterface::setup() {
   std::future<std::pair<int, std::string>> start_future = std::async(std::launch::async, [&cmd]() {
       return libsumo::Simulation::start(cmd);
   });
+  // SUMO waits for its TraCI clients while it starts, the node's own one included
+  if (enable_traci_server_) std::thread(connectOwnTraciClient, traci_server_port_).detach();
 
   RCLCPP_INFO(this->get_logger(), "Starting SUMO simulation...");
 
@@ -442,6 +532,16 @@ void SumoInterface::setup() {
   }
   RCLCPP_INFO(this->get_logger(), "ROS time is SUMO time + %.3f s", clock_offset_.seconds());
 
+  if (enable_traci_server_) {
+    // SUMO's TraCI server runs in this process, so its sockets for the clients are among the node's file descriptors
+    for (const auto &entry : std::filesystem::directory_iterator("/proc/self/fd")) {
+      const int fd = std::stoi(entry.path().filename().string());
+      if (isTraciServerSocket(fd, traci_server_port_)) traci_sockets_.push_back(fd);
+    }
+    traci_clients_connected_ = traciClientsConnected();
+    if (traci_clients_connected_) RCLCPP_INFO(this->get_logger(), "TraCI clients connected: SUMO advances only when they step it");
+  }
+
   // Callback for dynamic parameter configuration
   parameters_callback_ = this->add_on_set_parameters_callback(std::bind(&SumoInterface::parametersCallback, this, std::placeholders::_1));
 
@@ -461,7 +561,7 @@ void SumoInterface::setup() {
   publishMapInfo();
 
   // Timer for repeatedly invoking a callback
-  sim_timer_ = this->create_wall_timer(std::chrono::duration<double>(sim_step_ / rt_factor_), std::bind(&SumoInterface::simCallback, this));
+  startSimTimer();
 
   if (!utils::loadSumoMapOrigin("/sumo-config/" + map_ + ".sumocfg", sumo_map_origin_, this->get_logger())) {
     RCLCPP_WARN(this->get_logger(), "Falling back to SUMO (0,0) for sumo_map origin");
@@ -592,11 +692,8 @@ void SumoInterface::simCallback() {
   // Generate and publish clock message
   double sim_time = libsumo::Simulation::getTime();
   RCLCPP_DEBUG(this->get_logger(), "SUMO simulation time: %f", sim_time);
-  builtin_interfaces::msg::Time sumo_time;
-  sumo_time.sec = static_cast<int32_t>(sim_time);
-  sumo_time.nanosec = static_cast<uint32_t>((sim_time - sumo_time.sec) * 1e9);
   rosgraph_msgs::msg::Clock clock_msg;
-  clock_msg.clock = rclcpp::Time(sumo_time) + clock_offset_;
+  clock_msg.clock = utils::sumoToRosTime(sim_time, clock_offset_);
   clock_publisher_->publish(clock_msg);
   
   // Publish object list at specified frequency
@@ -604,10 +701,44 @@ void SumoInterface::simCallback() {
     publishObjectLists(clock_msg.clock);
   }
 
-  // Keep connected vehicles driving, apply ego control and step simulation
+  // Keep connected vehicles driving
   updateConnectedVehicles();
+
+  // Handle the control commands received by now, so they apply from this step on. The executor would run their callbacks
+  // only after this one, and while TraCI clients step SUMO, commands arrive during the previous step.
+  takeQueued(manual_control_override_sub_, [this](auto msg) { handleManualControlOverride(msg); });
+  takeQueued(manual_control_sub_, [this](auto msg) { handleManualControl(msg); });
+  takeQueued(automated_control_sub_, [this](auto msg) { handleAutomatedControl(msg); });
+
+  // Apply ego control and step simulation. With TraCI clients, SUMO holds the step until each of them has requested it.
   applyEgoControl();
-  libsumo::Simulation::step();
+  try {
+    libsumo::Simulation::step();
+  } catch (const std::exception &) {
+    // A stop signal fails a step that a TraCI client holds; the shutdown it triggers follows a moment later
+    if (rclcpp::ok() && rclcpp::sleep_for(std::chrono::milliseconds(100))) throw;
+  }
+
+  // Once the external TraCI clients have closed, SUMO runs on thanks to the node's own client: pace it again
+  if (traci_clients_connected_ && !traciClientsConnected()) {
+    traci_clients_connected_ = false;
+    RCLCPP_INFO(this->get_logger(), "TraCI clients have closed at sim time %.2f s: running alone at realtime_factor %.2f",
+                libsumo::Simulation::getTime(), rt_factor_);
+    startSimTimer();
+  }
+}
+
+void SumoInterface::startSimTimer() {
+  if (sim_timer_) sim_timer_->cancel();
+  // A period of 0 runs the next step at once: while TraCI clients step SUMO, they set the pace
+  const double period = traci_clients_connected_ ? 0.0 : sim_step_ / rt_factor_;
+  sim_timer_ = this->create_wall_timer(std::chrono::duration<double>(period), std::bind(&SumoInterface::simCallback, this));
+}
+
+bool SumoInterface::traciClientsConnected() const {
+  // SUMO closes its socket for a client once the client has closed; the one for the node's own client stays open
+  return std::count_if(traci_sockets_.begin(), traci_sockets_.end(),
+                       [this](const int fd) { return isTraciServerSocket(fd, traci_server_port_); }) > 1;
 }
 
 
@@ -998,18 +1129,7 @@ std::optional<perception_msgs::msg::EgoData> SumoInterface::publishEgoData(const
     return std::nullopt;
   }
 
-  perception_msgs::msg::EgoData ego_msg;
-  ego_msg.header.stamp = rostime;
-  ego_msg.header.frame_id = "ego_vehicle";
-
-  perception_msgs::object_access::initializeState(ego_msg.state, perception_msgs::msg::EGO::MODEL_ID);
-  ego_msg.state.header = ego_msg.header;
-
-  perception_msgs::object_access::setX(ego_msg.state, 0.0);
-  perception_msgs::object_access::setY(ego_msg.state, 0.0);
-  perception_msgs::object_access::setZ(ego_msg.state, 0.0);
-  perception_msgs::object_access::setRoll(ego_msg.state, 0.0);
-  perception_msgs::object_access::setYaw(ego_msg.state, 0.0);
+  auto ego_msg = createEgoData(ego_vehicle_id_, "ego_vehicle", ego_etsi_station_id_, rostime);
   perception_msgs::object_access::setVelLon(ego_msg.state, ego_current_speed_);
   perception_msgs::object_access::setVelLat(ego_msg.state, 0.0);
   perception_msgs::object_access::setAccLon(ego_msg.state, ego_current_accel_);
@@ -1018,17 +1138,6 @@ std::optional<perception_msgs::msg::EgoData> SumoInterface::publishEgoData(const
   perception_msgs::object_access::setSteeringAngleAck(ego_msg.state, ego_current_steering_angle_);
   perception_msgs::object_access::setSteeringAngleRateAck(ego_msg.state, ego_current_steering_rate_);
   perception_msgs::object_access::setStandstill(ego_msg, ego_is_standstill_);
-  // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
-  perception_msgs::object_access::setPitch(ego_msg.state, -libsumo::Vehicle::getSlope(ego_vehicle_id_) * M_PI / 180.0);
-
-  auto type = libsumo::Vehicle::getTypeID(ego_vehicle_id_);
-  ego_msg.state.classifications.push_back(utils::classifySumoVehicleType(type));
-  ego_msg.vehicle_id = ego_etsi_station_id_;  // becomes the station ID of the CAM
-  ego_msg.length = libsumo::Vehicle::getLength(ego_vehicle_id_);
-  ego_msg.width = libsumo::Vehicle::getWidth(ego_vehicle_id_);
-  ego_msg.height = libsumo::Vehicle::getHeight(ego_vehicle_id_);
-
-
   ego_data_pub_->publish(ego_msg);
 
   // Publish sensor_msgs/NavSatFix
@@ -1203,13 +1312,13 @@ ObjectListSource SumoInterface::loadObjectListSource(const std::string &name) {
     if (region.radius <= 0.0) throw std::invalid_argument("radius must be positive");
   } else {
     region.shape = PerceptionRegion::Shape::POLYGONAL;
-    region.polygon_x = toNumbers(polygon_x, polygonal + "x");
-    region.polygon_y = toNumbers(polygon_y, polygonal + "y");
-    if (region.polygon_x.size() != region.polygon_y.size() || region.polygon_x.size() < 3) {
+    const auto xs = toNumbers(polygon_x, polygonal + "x");
+    const auto ys = toNumbers(polygon_y, polygonal + "y");
+    if (xs.size() != ys.size() || xs.size() < 3) {
       throw std::invalid_argument("the polygon needs at least 3 nodes with as many x as y coordinates, got " +
-                                  std::to_string(region.polygon_x.size()) + " x and " +
-                                  std::to_string(region.polygon_y.size()) + " y");
+                                  std::to_string(xs.size()) + " x and " + std::to_string(ys.size()) + " y");
     }
+    for (std::size_t i = 0; i < xs.size(); ++i) region.polygon.push_back(Point2D{xs[i], ys[i]});
   }
 
   // Outputs: the parameters of the same name for all sources, unless set for this source
@@ -1230,7 +1339,7 @@ ObjectListSource SumoInterface::loadObjectListSource(const std::string &name) {
   }
   if (source.enable_etsi_its_messages && region.shape == PerceptionRegion::Shape::POLYGONAL && !region.toCpmShape(0.0)) {
     RCLCPP_WARN(this->get_logger(), "The perception region of object list source '%s' has %zu nodes, but a CPM can "
-                "only carry %u: its CPMs do not include the perception region", name.c_str(), region.polygon_x.size(),
+                "only carry %u: its CPMs do not include the perception region", name.c_str(), region.polygon.size(),
                 static_cast<unsigned>(etsi_its_cpm_ts_msgs::msg::PolygonalShape::POLYGON_MAX_SIZE));
   }
 
@@ -1369,29 +1478,7 @@ void SumoInterface::setupObjectListSources() {
   for (const auto &source : object_list_sources_) {
     if (source.type != ObjectListSource::Type::VEHICLE || connected_vehicle_destinations_.count(source.vehicle_type)) continue;
     const std::string vehicle_class = libsumo::VehicleType::getVehicleClass(source.vehicle_type);
-    const auto allows_class = [&vehicle_class](const std::string &lane_id) {
-      const auto allowed = libsumo::Lane::getAllowed(lane_id);  // empty if all classes are allowed
-      const auto disallowed = libsumo::Lane::getDisallowed(lane_id);
-      return allowed.empty() ? std::find(disallowed.begin(), disallowed.end(), vehicle_class) == disallowed.end()
-                             : std::find(allowed.begin(), allowed.end(), vehicle_class) != allowed.end();
-    };
-    std::map<std::string, std::vector<std::string>> successors;  // edges usable by the class and where it can go next
-    for (const auto &edge : libsumo::Edge::getIDList()) {
-      if (utils::isInternalEdge(edge)) continue;
-      bool usable = false;
-      std::vector<std::string> next_edges;
-      for (int lane = 0; lane < libsumo::Edge::getLaneNumber(edge); ++lane) {
-        const std::string lane_id = edge + "_" + std::to_string(lane);
-        if (!allows_class(lane_id)) continue;
-        usable = true;
-        for (const auto &link : libsumo::Lane::getLinks(lane_id)) {
-          if (allows_class(link.approachedLane) && (link.approachedInternal.empty() || allows_class(link.approachedInternal))) {
-            next_edges.push_back(libsumo::Lane::getEdgeID(link.approachedLane));
-          }
-        }
-      }
-      if (usable) successors.emplace(edge, std::move(next_edges));
-    }
+    const auto successors = edgeSuccessors(vehicle_class);
     auto &destinations = connected_vehicle_destinations_[source.vehicle_type];
     destinations = largestStronglyConnectedComponent(successors);
     if (route_requests_) route_requests_->addVehicleClass(vehicle_class, successors);
@@ -1468,6 +1555,8 @@ void SumoInterface::updateConnectedVehicles() {
                       source.name.c_str(), ex.what());
         }
       }
+      if (sim_time + 0.5 * sim_step_ < source.next_route_check_time) continue;
+      source.next_route_check_time = sim_time + CONNECTED_VEHICLE_ROUTE_CHECK_INTERVAL;
       try {
         // Random destinations, unless a route request determines the route
         const auto &destinations = connected_vehicle_destinations_[source.vehicle_type];
@@ -1492,6 +1581,7 @@ void SumoInterface::updateConnectedVehicles() {
 
     // Not in the simulation (yet or anymore): (re)spawn it
     if (route_requests_) route_requests_->vehicleLeft(source.name);
+    source.next_route_check_time = 0.0;  // its route, a single edge after spawning, is extended once it is inserted
     if (source.region_drawn) {
       source.region_drawn = false;
       removeConnectedVehicleRegion(source);  // in case drawing failed after adding a polygon
@@ -1510,7 +1600,8 @@ void SumoInterface::publishObjectListSources(const std::vector<VehicleSnapshot> 
   const double time = rclcpp::Time(rostime).seconds();
 
   for (auto &source : object_list_sources_) {
-    if (source.type == ObjectListSource::Type::VEHICLE) {
+    const bool is_vehicle = source.type == ObjectListSource::Type::VEHICLE;
+    if (is_vehicle) {
       const auto vehicle = std::find_if(vehicles.begin(), vehicles.end(),
                                         [&source](const VehicleSnapshot &v) { return v.id == source.name; });
       source.available = vehicle != vehicles.end();
@@ -1551,21 +1642,20 @@ void SumoInterface::publishObjectListSources(const std::vector<VehicleSnapshot> 
       source.perception_region_pub->publish(region);
     }
 
-    if (source.type == ObjectListSource::Type::RSU) {
-      if (!source.enable_etsi_its_messages) continue;
-      publishCpm(object_list, etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_RSU_CONTAINER,
-                 source.etsi_station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM",
-                 source.perception_region.toCpmShape(source.pose_in_map.yaw));
-    } else {
-      // Like the ego vehicle, a connected vehicle publishes its ego data and sends it as CAM
-      const auto ego_data = createConnectedVehicleData(source, rostime);
-      source.ego_data_pub->publish(ego_data);
-      if (!source.enable_etsi_its_messages) continue;
-      publishCpm(object_list, etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer::CHOICE_CONTAINER_DATA_ORIGINATING_VEHICLE_CONTAINER,
-                 source.etsi_station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM",
-                 source.perception_region.toCpmShape(source.pose_in_map.yaw));
-      publishCam(ego_data, source.cam_pub, "ego data of '" + source.name + "' to CAM");
+    // Like the ego vehicle, a connected vehicle publishes its ego data and sends it as CAM
+    std::optional<perception_msgs::msg::EgoData> ego_data;
+    if (is_vehicle) {
+      ego_data = createConnectedVehicleData(source, rostime);
+      source.ego_data_pub->publish(*ego_data);
     }
+    if (!source.enable_etsi_its_messages) continue;
+    using Container = etsi_its_cpm_ts_msgs::msg::WrappedCpmContainer;
+    publishCpm(object_list,
+               is_vehicle ? Container::CHOICE_CONTAINER_DATA_ORIGINATING_VEHICLE_CONTAINER
+                          : Container::CHOICE_CONTAINER_DATA_ORIGINATING_RSU_CONTAINER,
+               source.etsi_station_id, source.name, source.cpm_pub, "object list of '" + source.name + "' to CPM",
+               source.perception_region.toCpmShape(source.pose_in_map.yaw));
+    if (ego_data) publishCam(*ego_data, source.cam_pub, "ego data of '" + source.name + "' to CAM");
   }
 }
 
@@ -1585,36 +1675,6 @@ void SumoInterface::publishConnectedVehicleRoute(ObjectListSource &source, const
     RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), THROTTLE_INTERVAL_MS,
                          "Cannot build the route of connected vehicle '%s': %s", source.name.c_str(), ex.what());
   }
-}
-
-perception_msgs::msg::EgoData SumoInterface::createConnectedVehicleData(const ObjectListSource &source,
-                                                                        const builtin_interfaces::msg::Time &rostime) const {
-  perception_msgs::msg::EgoData data;
-  data.header.stamp = rostime;
-  data.header.frame_id = source.name;
-
-  // The vehicle is at the origin of its own frame
-  perception_msgs::object_access::initializeState(data.state, perception_msgs::msg::EGO::MODEL_ID);
-  data.state.header = data.header;
-  perception_msgs::object_access::setX(data.state, 0.0);
-  perception_msgs::object_access::setY(data.state, 0.0);
-  perception_msgs::object_access::setZ(data.state, 0.0);
-  perception_msgs::object_access::setYaw(data.state, 0.0);
-  const double speed = libsumo::Vehicle::getSpeed(source.name);
-  perception_msgs::object_access::setVelLon(data.state, speed);
-  perception_msgs::object_access::setVelLat(data.state, libsumo::Vehicle::getLateralSpeed(source.name));
-  perception_msgs::object_access::setAccLon(data.state, libsumo::Vehicle::getAcceleration(source.name));
-  perception_msgs::object_access::setYawRate(data.state, source.yaw_rate);
-  perception_msgs::object_access::setStandstill(data, speed <= EGO_STANDSTILL_THRESHOLD);
-  // SUMO slope is in degrees, positive is uphill. ROS pitch is positive nose-down.
-  perception_msgs::object_access::setPitch(data.state, -libsumo::Vehicle::getSlope(source.name) * M_PI / 180.0);
-
-  data.state.classifications.push_back(utils::classifySumoVehicleType(libsumo::Vehicle::getTypeID(source.name)));
-  data.vehicle_id = source.etsi_station_id;  // becomes the station ID of the CAM
-  data.length = libsumo::Vehicle::getLength(source.name);
-  data.width = libsumo::Vehicle::getWidth(source.name);
-  data.height = libsumo::Vehicle::getHeight(source.name);
-  return data;
 }
 
 bool SumoInterface::wouldCollide(double x, double y, double yaw) const {

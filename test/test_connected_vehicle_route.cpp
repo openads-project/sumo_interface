@@ -65,6 +65,32 @@ TEST(Polyline, IgnoresZeroLengthSegmentsForDirection) {
   EXPECT_NEAR(end.yaw, M_PI / 2, 1e-9);
 }
 
+TEST(Polyline, CumulativeLengthsFindSegmentAtVerticesAndAfterZeroLengthSegments) {
+  const std::vector<Point2D> polyline{{0.0, 0.0}, {0.0, 0.0}, {10.0, 0.0}, {10.0, 10.0}};
+  const auto lengths = sumo_interface::cumulativeLengths(polyline);
+  ASSERT_EQ(lengths.size(), polyline.size());
+  EXPECT_NEAR(lengths.back(), 20.0, 1e-9);
+
+  // At the start, the direction of the first segment that has one
+  const Pose2D start = sumo_interface::poseOnPolyline(polyline, lengths, 0.0);
+  EXPECT_NEAR(start.x, 0.0, 1e-9);
+  EXPECT_NEAR(start.yaw, 0.0, 1e-9);
+
+  // At a vertex, the end of the segment that reaches it
+  const Pose2D vertex = sumo_interface::poseOnPolyline(polyline, lengths, 10.0);
+  EXPECT_NEAR(vertex.x, 10.0, 1e-9);
+  EXPECT_NEAR(vertex.y, 0.0, 1e-9);
+  EXPECT_NEAR(vertex.yaw, 0.0, 1e-9);
+
+  const Pose2D after_vertex = sumo_interface::poseOnPolyline(polyline, lengths, 10.5);
+  EXPECT_NEAR(after_vertex.y, 0.5, 1e-9);
+  EXPECT_NEAR(after_vertex.yaw, M_PI / 2, 1e-9);
+
+  const Pose2D before = sumo_interface::poseOnPolyline(polyline, lengths, -1.0);
+  EXPECT_NEAR(before.x, 0.0, 1e-9);
+  EXPECT_NEAR(before.yaw, 0.0, 1e-9);
+}
+
 TEST(PlanLanes, KeepsLaneOnStraightRoad) {
   const auto plan = sumo_interface::planLanes({straightEdge(2), straightEdge(2), straightEdge(2)}, 1);
   ASSERT_EQ(plan.size(), 3u);

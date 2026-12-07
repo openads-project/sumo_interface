@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -33,6 +34,9 @@ double sumoAngleToYaw(double sumo_angle_deg);
 double yawToSumoAngle(double yaw_rad);
 
 double wrapToPi(double angle);
+
+/// ROS time of a SUMO time in s: rounded to whole nanoseconds and shifted by the offset between both clocks.
+rclcpp::Time sumoToRosTime(double sumo_time, const rclcpp::Duration &clock_offset);
 
 struct TargetFrameConfig {
   bool enabled = false;
@@ -135,7 +139,12 @@ bool withinRadius(const EgoFrameConfig &ego_config,
                   double sumo_y,
                   double radius);
 
+/// Whether an edge or lane lies within a junction, i.e. its ID starts with ':'.
 bool isInternalEdge(const std::string &edge_id);
+
+/// Whether a lane with the given permissions (libsumo::Lane::getAllowed and getDisallowed) allows a vehicle class.
+bool allowsVehicleClass(const std::vector<std::string> &allowed, const std::vector<std::string> &disallowed,
+                        const std::string &vehicle_class);
 
 std::optional<std::string> resolveToNonInternalLane(const std::string &lane_id);
 

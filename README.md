@@ -75,7 +75,7 @@ Offered per connected vehicle source if `connected_vehicle_route_requests.enable
 | --- | --- | --- | --- |
 | `headless_mode` | `bool` | `false` | Run SUMO in headless mode (without GUI) |
 | `start_on_launch` | `bool` | `true` | Start SUMO immediately when GUI is used (adds `--start`) |
-| `realtime_factor` | `double` | `1.0` | Factor to speed up or slow down simulation time |
+| `realtime_factor` | `double` | `1.0` | Factor to speed up or slow down simulation time; not applied while external TraCI clients are connected |
 | `sim_step` | `double` | `0.1` | Step size for the SUMO simulation |
 | `start_unix_time_stamp` | `double` | `-1.0` | Offset in seconds added to the SUMO time to obtain the ROS time, e.g. the Unix time required by ETSI ITS messages (< 0 uses the wall-clock time at simulation start, 0 starts the ROS time at 0) |
 | `map` | `string` | `"campus"` | SUMO map name |
@@ -83,9 +83,9 @@ Offered per connected vehicle source if `connected_vehicle_route_requests.enable
 | `sumo_time_to_teleport` | `double` | `-1.0` | SUMO time-to-teleport in seconds (-1 disables jam teleportation) |
 | `sumo_max_num_vehicles` | `int` | `100` | Maximum number of vehicles in the network at the same time (SUMO `--max-num-vehicles`): while it is reached, SUMO delays inserting vehicles from the route files. The ego vehicle and the connected vehicles count towards it, but are inserted anyway, so the background traffic is limited to `sumo_max_num_vehicles` minus their number |
 | `sumo_rerouting_period` | `double` | `0.0` | SUMO `device.rerouting.period` in seconds (0 = reroute at departure only) |
-| `enable_traci_server` | `bool` | `false` | Enable the embedded TraCI server for remote clients |
+| `enable_traci_server` | `bool` | `false` | Enable the TraCI server for external clients that connect to SUMO, e.g. [simulation_time_controller](https://github.com/openads-project/simulation_time_controller), see also [TraCI Clients](#traci-clients) |
 | `traci_server_port` | `int` | `8813` | Listening port for external TraCI clients |
-| `traci_server_num_clients` | `int` | `1` | Expected number of external TraCI clients |
+| `traci_server_num_clients` | `int` | `1` | Number of external TraCI clients. SUMO waits for all of them at its start |
 | `enable_ego_vehicle` | `bool` | `false` | Enable a controllable ego vehicle |
 | `ego_vehicle_id` | `string` | `"ego"` | Unique SUMO ID used for the ego vehicle |
 | `ego_etsi_station_id` | `int` | hash of `ego_vehicle_id` | ETSI ITS station ID of the ego vehicle (0 to 4294967295), see [Vehicle and Station IDs](#vehicle-and-station-ids) |
@@ -269,9 +269,10 @@ SDL-based GUI for manually driving the ego vehicle (keyboard input).
 | `use_sim_time` | `"true"` | use simulation clock |
 | `map` | `"campus"` | SUMO map name |
 | `ego_spawn_pose` | `"50.787510,6.045938,90.0,wgs84"` | ego spawn pose |
-| `ego_data_topic` | `"~/ego_vehicle/ego_data"` | topic name for published ego data |
-| `gnss_topic` | `"~/ego_vehicle/gnss"` | topic name for published GNSS fix |
-| `object_list_topic` | `"~/ego_vehicle/object_list"` | topic name for published object list |
+| `ego_data_topic` | `"~/ego_data"` | topic name for published ego data |
+| `enable_traci_server` | `"false"` | `true` enables the TraCI server for external clients, see [TraCI Clients](#traci-clients) |
+| `gnss_topic` | `"~/gnss"` | topic name for published GNSS fix |
+| `object_list_topic` | `"~/object_list"` | topic name for published object list |
 | `global_object_list_topic` | `"~/global_object_list"` | topic name for published global object list |
 | `target_frame_fov_object_list_topic` | `"~/target_frame_fov_object_list"` | topic name for published target-frame FoV object list |
 | `controls_automated_topic` | `"/control/ackermann_trajectory_control/controls"` | topic name for automated ego control commands |
@@ -292,6 +293,17 @@ SDL-based GUI for manually driving the ego vehicle (keyboard input).
 | `use_sim_time` | `"true"` | use simulation clock |
 | `controls_manual_topic` | `"~/controls_manual"` | topic name for manual ego control commands |
 | `manual_control_override_topic` | `"~/manual_control_override"` | topic name for manual control override |
+
+## TraCI Clients
+
+By default, SUMO runs standalone: `sumo_interface` advances SUMO by `sim_step` every `sim_step / realtime_factor` wall seconds. With `enable_traci_server:=true`, external TraCI clients, e.g. [simulation_time_controller](https://github.com/openads-project/simulation_time_controller), can connect on `traci_server_port`. SUMO's multi-client rules then apply to every client:
+
+- **Connect at the start:** SUMO waits up to 40 s for `traci_server_num_clients` clients and accepts no later ones. The node keeps a TraCI client of its own with order 0, so each client has to call `setOrder` with another order first.
+- **Keep stepping:** SUMO moves on only once every client has asked for the next step, so every client has to keep calling `simulationStep`, even one that only reads or sets values. A client that stops stepping halts SUMO.
+- **Pacing:** while clients are connected, the node does not apply `realtime_factor`, and SUMO runs as fast as the slowest client steps. If no client paces its steps, e.g. because all of them only observe, SUMO runs at full speed.
+- **Close:** once all clients have closed their connection, SUMO runs on alone at `realtime_factor`. A client that dies without closing makes SUMO stop with an error.
+
+At each step, the node publishes `/clock` and the object lists that are due before SUMO waits for the clients. A client that waits for the object list at time t before it steps therefore always gets it. An ego control command that arrives during the wait applies from the next step on, as when SUMO runs alone.
 
 ## SUMO Scenario Generation
 

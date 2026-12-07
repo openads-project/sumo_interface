@@ -7,7 +7,7 @@
     start_unix_time_stamp: -1.0  # offset added to the SUMO time to obtain the ROS time; if negative, uses wall-clock time at simulation start (Unix time is required for ETSI ITS messages)
     enable_traci_server: false
     traci_server_port: 8813
-    traci_server_num_clients: 0
+    traci_server_num_clients: 1  # only takes effect if enable_traci_server is 'true'
     # Traffic behavior
     sumo_time_to_teleport: -1.0  # -1 disables automatic jam teleportation
     sumo_max_num_vehicles: 100   # maximum number of vehicles in the network at the same time, incl. ego and connected vehicles

@@ -23,6 +23,10 @@ double wrapToPi(double angle) {
   return angle - M_PI;
 }
 
+rclcpp::Time sumoToRosTime(double sumo_time, const rclcpp::Duration &clock_offset) {
+  return rclcpp::Time(std::llround(sumo_time * 1e9), RCL_ROS_TIME) + clock_offset;
+}
+
 UtmCoordinates toUTM(double sumo_x, double sumo_y, const MapOrigin &origin) {
   UtmCoordinates utm;
   if (origin.synthetic) {
@@ -224,6 +228,13 @@ bool withinRadius(const EgoFrameConfig &ego_config, double sumo_x, double sumo_y
 
 bool isInternalEdge(const std::string &edge_id) {
   return !edge_id.empty() && edge_id.front() == ':';
+}
+
+bool allowsVehicleClass(const std::vector<std::string> &allowed, const std::vector<std::string> &disallowed,
+                        const std::string &vehicle_class) {
+  // An empty list of allowed classes allows all classes except the disallowed ones
+  return allowed.empty() ? std::find(disallowed.begin(), disallowed.end(), vehicle_class) == disallowed.end()
+                         : std::find(allowed.begin(), allowed.end(), vehicle_class) != allowed.end();
 }
 
 std::optional<std::string> resolveToNonInternalLane(const std::string &lane_id) {

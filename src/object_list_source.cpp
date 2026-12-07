@@ -95,11 +95,9 @@ bool PerceptionRegion::contains(double x, double y) const {
 
   // Even-odd rule, also valid for non-convex polygons
   bool inside = false;
-  const std::size_t n = std::min(polygon_x.size(), polygon_y.size());
-  for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
-    const double xi = polygon_x[i], yi = polygon_y[i];
-    const double xj = polygon_x[j], yj = polygon_y[j];
-    if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) {
+  for (std::size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+    const Point2D &a = polygon[i], &b = polygon[j];
+    if ((a.y > y) != (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) {
       inside = !inside;
     }
   }
@@ -107,16 +105,11 @@ bool PerceptionRegion::contains(double x, double y) const {
 }
 
 std::vector<Point2D> PerceptionRegion::outline() const {
+  if (shape == Shape::POLYGONAL) return polygon;
   std::vector<Point2D> points;
-  if (shape == Shape::CIRCULAR) {
-    for (int i = 0; i < CIRCLE_OUTLINE_NODES; ++i) {
-      const double angle = 2.0 * M_PI * i / CIRCLE_OUTLINE_NODES;
-      points.push_back(Point2D{radius * std::cos(angle), radius * std::sin(angle)});
-    }
-  } else {
-    for (std::size_t i = 0; i < std::min(polygon_x.size(), polygon_y.size()); ++i) {
-      points.push_back(Point2D{polygon_x[i], polygon_y[i]});
-    }
+  for (int i = 0; i < CIRCLE_OUTLINE_NODES; ++i) {
+    const double angle = 2.0 * M_PI * i / CIRCLE_OUTLINE_NODES;
+    points.push_back(Point2D{radius * std::cos(angle), radius * std::sin(angle)});
   }
   return points;
 }
@@ -144,14 +137,13 @@ std::optional<etsi_its_cpm_ts_msgs::msg::Shape> PerceptionRegion::toCpmShape(dou
     return cpm_shape;
   }
 
-  const std::size_t nodes = std::min(polygon_x.size(), polygon_y.size());
-  if (nodes < CpmPolygon::POLYGON_MIN_SIZE || nodes > CpmPolygon::POLYGON_MAX_SIZE) return std::nullopt;
+  if (polygon.size() < CpmPolygon::POLYGON_MIN_SIZE || polygon.size() > CpmPolygon::POLYGON_MAX_SIZE) return std::nullopt;
   cpm_shape.choice = CpmShape::CHOICE_POLYGONAL;
   const double cos_yaw = std::cos(yaw), sin_yaw = std::sin(yaw);
-  for (std::size_t i = 0; i < nodes; ++i) {
+  for (const auto &point : polygon) {
     etsi_its_cpm_ts_msgs::msg::CartesianPosition3d node;
-    setCartesianCoordinate(node.x_coordinate, cos_yaw * polygon_x[i] - sin_yaw * polygon_y[i]);
-    setCartesianCoordinate(node.y_coordinate, sin_yaw * polygon_x[i] + cos_yaw * polygon_y[i]);
+    setCartesianCoordinate(node.x_coordinate, cos_yaw * point.x - sin_yaw * point.y);
+    setCartesianCoordinate(node.y_coordinate, sin_yaw * point.x + cos_yaw * point.y);
     cpm_shape.polygonal.polygon.array.push_back(node);
   }
   return cpm_shape;
@@ -268,12 +260,37 @@ std::vector<std::string> largestStronglyConnectedComponent(
   return result;
 }
 
+std::map<std::string, std::vector<std::string>> edgeSuccessors(const std::string &vehicle_class) {
+  const auto allows_class = [&vehicle_class](const std::string &lane_id) {
+    return utils::allowsVehicleClass(libsumo::Lane::getAllowed(lane_id), libsumo::Lane::getDisallowed(lane_id),
+                                     vehicle_class);
+  };
+  std::map<std::string, std::vector<std::string>> successors;
+  for (const auto &edge : libsumo::Edge::getIDList()) {
+    if (utils::isInternalEdge(edge)) continue;
+    bool usable = false;
+    std::vector<std::string> next_edges;
+    for (int lane = 0; lane < libsumo::Edge::getLaneNumber(edge); ++lane) {
+      const std::string lane_id = edge + "_" + std::to_string(lane);
+      if (!allows_class(lane_id)) continue;
+      usable = true;
+      for (const auto &link : libsumo::Lane::getLinks(lane_id)) {
+        if (allows_class(link.approachedLane) && (link.approachedInternal.empty() || allows_class(link.approachedInternal))) {
+          next_edges.push_back(libsumo::Lane::getEdgeID(link.approachedLane));
+        }
+      }
+    }
+    if (usable) successors.emplace(edge, std::move(next_edges));
+  }
+  return successors;
+}
+
 bool extendConnectedVehicleRoute(const std::string &vehicle_id, const std::vector<std::string> &edges, std::mt19937 &rng,
                                  double min_length_ahead) {
   if (edges.empty() || libsumo::Vehicle::getRouteIndex(vehicle_id) < 0) return true;  // not inserted yet
 
   constexpr int MAX_ATTEMPTS = 20;
-  const std::string vehicle_type = libsumo::Vehicle::getTypeID(vehicle_id);
+  std::string vehicle_type;  // looked up only once the route needs an extension
   std::uniform_int_distribution<std::size_t> pick(0, edges.size() - 1);
   for (int attempt = 0; attempt < MAX_ATTEMPTS; ++attempt) {
     const auto route = libsumo::Vehicle::getRoute(vehicle_id);
@@ -282,6 +299,7 @@ bool extendConnectedVehicleRoute(const std::string &vehicle_id, const std::vecto
     const double length_ahead =
       libsumo::Vehicle::getDrivingDistance(vehicle_id, last_edge, libsumo::Lane::getLength(last_edge + "_0"));
     if (length_ahead != libsumo::INVALID_DOUBLE_VALUE && length_ahead >= min_length_ahead) return true;
+    if (vehicle_type.empty()) vehicle_type = libsumo::Vehicle::getTypeID(vehicle_id);
 
     // Append the route from the end of the current route to a random destination
     const std::string &target = edges[pick(rng)];
