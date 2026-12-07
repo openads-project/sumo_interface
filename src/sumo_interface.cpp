@@ -219,9 +219,10 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
                                 "maximum number of vehicles in the network at the same time, including the ego and connected vehicles", false);
   this->declareAndLoadParameter("sumo_rerouting_period", sumo_rerouting_period_,
                                 "SUMO device.rerouting.period in seconds (0 = at departure only, disables the cyclic rerouting)", false);
-  this->declareAndLoadParameter("start_unix_time_stamp", start_unix_time_stamp_,
-                                "offset in seconds added to the SUMO time to obtain the ROS time, e.g. the Unix time required "
-                                "by ETSI ITS messages (< 0 uses the wall-clock time at simulation start)", false);
+  start_unix_time_stamp_ = declareAndLoadNumber(*this, "start_unix_time_stamp", start_unix_time_stamp_,
+                                                "offset in seconds added to the SUMO time to obtain the ROS time, e.g. the "
+                                                "Unix time required by ETSI ITS messages (< 0 uses the wall-clock time at "
+                                                "simulation start)");
 
   // TraCI server parameters
   this->declareAndLoadParameter("enable_traci_server", enable_traci_server_, "enable the embedded TraCI server for remote clients", false);
