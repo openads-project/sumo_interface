@@ -340,12 +340,14 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
   // Route requests of the connected vehicles
   this->declareAndLoadParameter("connected_vehicle_route_requests.enabled", enable_connected_vehicle_route_requests_,
                                 "offer route request services for the connected vehicles", false);
+  const double default_max_waypoint_distance = max_waypoint_distance_;
   max_waypoint_distance_ = declareAndLoadNumber(*this, "connected_vehicle_route_requests.max_waypoint_distance",
-                                                max_waypoint_distance_,
+                                                default_max_waypoint_distance,
                                                 "maximum distance between a requested waypoint and a lane in m");
   if (max_waypoint_distance_ <= 0.0) {
-    RCLCPP_ERROR(this->get_logger(), "connected_vehicle_route_requests.max_waypoint_distance must be positive, using 5 m");
-    max_waypoint_distance_ = 5.0;
+    RCLCPP_ERROR(this->get_logger(), "connected_vehicle_route_requests.max_waypoint_distance must be positive, using "
+                 "%.1f m", default_max_waypoint_distance);
+    max_waypoint_distance_ = default_max_waypoint_distance;
   }
 
   // After the parameters above, which are the defaults of the output parameters of each source
@@ -1512,8 +1514,7 @@ void SumoInterface::createRouteRequestServices(ObjectListSource &source) {
   auto cancel_service = this->create_service<Trigger>(
     prefix + "cancel_route",
     [this, name](const std::shared_ptr<Trigger::Request>, std::shared_ptr<Trigger::Response> response) {
-      response->message = route_requests_->cancel(name);
-      response->success = true;
+      response->success = route_requests_->cancel(name, response->message);
     });
   auto status_service = this->create_service<Trigger>(
     prefix + "get_route_status",

@@ -118,17 +118,20 @@ class ConnectedVehicleRouteRequests {
 
   /**
    * @brief Cancels the current request: the vehicle drives to random destinations again
+   *
+   * @param message result or error message
+   * @return whether a request was canceled, i.e. false if none was active
    */
-  std::string cancel(const std::string &vehicle_id);
+  bool cancel(const std::string &vehicle_id, std::string &message);
 
   /**
-   * @brief Status of the vehicle's request as "key=value; ..." like the status of plan_route_action_client
+   * @brief Status of the vehicle's request as "key=value; ...", e.g. "status=RUNNING; active=true; mode=LOOP; ..."
    */
   std::string status(const std::string &vehicle_id) const;
 
   /**
-   * @brief Updates a vehicle in the network once per simulation step: applies a pending request, extends a loop and
-   *        tracks the progress
+   * @brief Updates a vehicle in the network, regularly but at most once per simulation step: applies a pending
+   *        request, extends a loop and tracks the progress
    *
    * @return whether the route is to be extended to random destinations, i.e. without request or in
    *         MODE_RANDOM_CONTINUOUS (also for vehicles without route requests)

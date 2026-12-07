@@ -671,10 +671,16 @@ bool ConnectedVehicleRouteRequests::request(const std::string &vehicle_id, const
   return true;
 }
 
-std::string ConnectedVehicleRouteRequests::cancel(const std::string &vehicle_id) {
+bool ConnectedVehicleRouteRequests::cancel(const std::string &vehicle_id, std::string &message) {
   VehicleState *vehicle = state(vehicle_id);
-  if (!vehicle) return "Route requests are not enabled for this vehicle.";
-  if (!vehicle->mode) return "No route request is active; the vehicle drives to random destinations.";
+  if (!vehicle) {
+    message = "Route requests are not enabled for this vehicle.";
+    return false;
+  }
+  if (!vehicle->mode) {
+    message = "No route request is active; the vehicle drives to random destinations.";
+    return false;
+  }
 
   const bool changed_route = *vehicle->mode != RouteRequest::MODE_RANDOM_CONTINUOUS && !vehicle->needs_apply;
   VehicleState idle;
@@ -691,7 +697,8 @@ std::string ConnectedVehicleRouteRequests::cancel(const std::string &vehicle_id)
     }
   }
   RCLCPP_INFO(logger_, "Connected vehicle '%s' canceled its route request", vehicle_id.c_str());
-  return "Route request canceled; the vehicle drives to random destinations.";
+  message = "Route request canceled; the vehicle drives to random destinations.";
+  return true;
 }
 
 std::string ConnectedVehicleRouteRequests::status(const std::string &vehicle_id) const {
