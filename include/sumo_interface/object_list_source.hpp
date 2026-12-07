@@ -126,6 +126,7 @@ struct ObjectListSource {
   double yaw_rate = 0.0;                  ///< estimated from the change of heading between object list cycles
   std::optional<double> last_pose_time;   ///< time of the last pose update in s
   double next_spawn_time = 0.0;           ///< simulation time of the next spawn attempt in s
+  double next_route_check_time = 0.0;     ///< simulation time of the next check of the route length ahead in s
   bool region_drawn = false;              ///< whether the perception region follows the vehicle in the SUMO GUI
   std::optional<double> last_route_time;  ///< time of the last published route in s
 

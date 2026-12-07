@@ -78,6 +78,10 @@ perception_msgs::msg::Object placeObject(perception_msgs::msg::Object object,
 
 constexpr double CONNECTED_VEHICLE_RESPAWN_DELAY = 5.0;  // s between failed spawn attempts of a connected vehicle
 
+// s of simulation time between checks of the route length ahead of a connected vehicle. Each check extends the route to
+// requiredRouteLengthAhead, of which the vehicle uses up only a few meters until the next check.
+constexpr double CONNECTED_VEHICLE_ROUTE_CHECK_INTERVAL = 0.1;
+
 /// Declares a parameter of any type if it is set, e.g. in the parameter file, and returns its value (NOT_SET otherwise)
 rclcpp::ParameterValue declareIfSet(rclcpp::Node &node, const std::string &name, const std::string &description) {
   if (!node.get_node_parameters_interface()->get_parameter_overrides().count(name)) return rclcpp::ParameterValue{};
@@ -1494,6 +1498,8 @@ void SumoInterface::updateConnectedVehicles() {
                       source.name.c_str(), ex.what());
         }
       }
+      if (sim_time + 0.5 * sim_step_ < source.next_route_check_time) continue;
+      source.next_route_check_time = sim_time + CONNECTED_VEHICLE_ROUTE_CHECK_INTERVAL;
       try {
         if (!extendConnectedVehicleRoute(source.name, connected_vehicle_destinations_[source.vehicle_type],
                                          connected_vehicle_rng_, requiredRouteLengthAhead(route_config_))) {
@@ -1510,6 +1516,7 @@ void SumoInterface::updateConnectedVehicles() {
     }
 
     // Not in the network yet or anymore: (re)spawn it, unless SUMO is still waiting to insert it
+    source.next_route_check_time = 0.0;  // its route, a single edge after spawning, is extended once it is inserted
     if (source.region_drawn) {
       source.region_drawn = false;
       removeConnectedVehicleRegion(source);  // in case drawing failed after adding a polygon

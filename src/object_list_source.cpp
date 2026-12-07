@@ -273,7 +273,7 @@ bool extendConnectedVehicleRoute(const std::string &vehicle_id, const std::vecto
   if (edges.empty() || libsumo::Vehicle::getRouteIndex(vehicle_id) < 0) return true;  // not inserted yet
 
   constexpr int MAX_ATTEMPTS = 20;
-  const std::string vehicle_type = libsumo::Vehicle::getTypeID(vehicle_id);
+  std::string vehicle_type;  // looked up only once the route needs an extension
   std::uniform_int_distribution<std::size_t> pick(0, edges.size() - 1);
   for (int attempt = 0; attempt < MAX_ATTEMPTS; ++attempt) {
     const auto route = libsumo::Vehicle::getRoute(vehicle_id);
@@ -282,6 +282,7 @@ bool extendConnectedVehicleRoute(const std::string &vehicle_id, const std::vecto
     const double length_ahead =
       libsumo::Vehicle::getDrivingDistance(vehicle_id, last_edge, libsumo::Lane::getLength(last_edge + "_0"));
     if (length_ahead != libsumo::INVALID_DOUBLE_VALUE && length_ahead >= min_length_ahead) return true;
+    if (vehicle_type.empty()) vehicle_type = libsumo::Vehicle::getTypeID(vehicle_id);
 
     // Append the route from the end of the current route to a random destination
     const std::string &target = edges[pick(rng)];
