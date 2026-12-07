@@ -23,12 +23,9 @@ double wrapToPi(double angle) {
   return angle - M_PI;
 }
 
-struct UtmCoordinates {
-  double x = 0.0;
-  double y = 0.0;
-  int zone = 0;
-  bool northp = true;
-};
+rclcpp::Time sumoToRosTime(double sumo_time, const rclcpp::Duration &clock_offset) {
+  return rclcpp::Time(std::llround(sumo_time * 1e9), RCL_ROS_TIME) + clock_offset;
+}
 
 UtmCoordinates toUTM(double sumo_x, double sumo_y, const MapOrigin &origin) {
   UtmCoordinates utm;
@@ -72,30 +69,57 @@ TargetFrameConfig createTargetFrameConfig(bool enabled,
   return config;
 }
 
-geometry_msgs::msg::TransformStamped computeSumoMapTransform(const rclcpp::Time& now,
-                                                             const MapOrigin& origin) {
-  int zone = origin.utm_zone;
-  bool northp = origin.utm_northp;
-  double x = origin.utm_x;
-  double y = origin.utm_y;
+std::string utmFrameId(int zone, bool northp) {
+  return "utm_" + std::to_string(zone) + (northp ? "N" : "S");
+}
+
+UtmCoordinates sumoMapOriginToUTM(const MapOrigin& origin) {
+  UtmCoordinates utm{origin.utm_x, origin.utm_y, origin.utm_zone, origin.utm_northp};
 
   if (!origin.valid) {
     auto geo_pos = libsumo::Simulation::convertGeo(0.0, 0.0);
     double gamma = 0.0;
     double k = 1.0;
-    GeographicLib::UTMUPS::Forward(geo_pos.y, geo_pos.x, zone, northp, x, y, gamma, k);
+    GeographicLib::UTMUPS::Forward(geo_pos.y, geo_pos.x, utm.zone, utm.northp, utm.x, utm.y, gamma, k);
   }
 
-  std::string utm_frame = "utm_" + std::to_string(zone) + (northp ? "N" : "S");
+  return utm;
+}
+
+geometry_msgs::msg::TransformStamped computeSumoMapTransform(const rclcpp::Time& now,
+                                                             const MapOrigin& origin) {
+  const auto utm = sumoMapOriginToUTM(origin);
 
   geometry_msgs::msg::TransformStamped t;
   t.header.stamp = now;
-  t.header.frame_id = utm_frame;
+  t.header.frame_id = utmFrameId(utm.zone, utm.northp);
   t.child_frame_id = "sumo_map";
 
-  t.transform.translation.x = x;
-  t.transform.translation.y = y;
+  t.transform.translation.x = utm.x;
+  t.transform.translation.y = utm.y;
   t.transform.translation.z = 0.0;
+
+  return t;
+}
+
+geometry_msgs::msg::TransformStamped computeTargetFrameTransform(const rclcpp::Time& now,
+                                                                 const TargetFrameConfig& target_config) {
+  // Pose of the target frame in UTM, as used by transformToFrame
+  geometry_msgs::msg::TransformStamped t;
+  t.header.stamp = now;
+  t.header.frame_id = utmFrameId(target_config.utm_zone, target_config.utm_northp);
+  t.child_frame_id = target_config.frame_id;
+
+  t.transform.translation.x = target_config.origin_utm_x;
+  t.transform.translation.y = target_config.origin_utm_y;
+  t.transform.translation.z = 0.0;
+
+  tf2::Quaternion q;
+  q.setRPY(0, 0, target_config.yaw_offset_rad);
+  t.transform.rotation.x = q.x();
+  t.transform.rotation.y = q.y();
+  t.transform.rotation.z = q.z();
+  t.transform.rotation.w = q.w();
 
   return t;
 }
@@ -103,18 +127,23 @@ geometry_msgs::msg::TransformStamped computeSumoMapTransform(const rclcpp::Time&
 geometry_msgs::msg::TransformStamped computeEgoVehicleTransform(
     const rclcpp::Time& now,
     double ego_x, double ego_y, double ego_yaw) {
-  
+  return computeSumoMapChildTransform(now, "ego_vehicle", ego_x, ego_y, ego_yaw);
+}
+
+geometry_msgs::msg::TransformStamped computeSumoMapChildTransform(const rclcpp::Time& now,
+                                                                  const std::string& child_frame_id,
+                                                                  double x, double y, double yaw) {
   geometry_msgs::msg::TransformStamped t;
   t.header.stamp = now;
   t.header.frame_id = "sumo_map";
-  t.child_frame_id = "ego_vehicle";
+  t.child_frame_id = child_frame_id;
 
-  t.transform.translation.x = ego_x;
-  t.transform.translation.y = ego_y;
+  t.transform.translation.x = x;
+  t.transform.translation.y = y;
   t.transform.translation.z = 0.0;
 
   tf2::Quaternion q;
-  q.setRPY(0, 0, ego_yaw);
+  q.setRPY(0, 0, yaw);
   t.transform.rotation.x = q.x();
   t.transform.rotation.y = q.y();
   t.transform.rotation.z = q.z();
@@ -199,6 +228,13 @@ bool withinRadius(const EgoFrameConfig &ego_config, double sumo_x, double sumo_y
 
 bool isInternalEdge(const std::string &edge_id) {
   return !edge_id.empty() && edge_id.front() == ':';
+}
+
+bool allowsVehicleClass(const std::vector<std::string> &allowed, const std::vector<std::string> &disallowed,
+                        const std::string &vehicle_class) {
+  // An empty list of allowed classes allows all classes except the disallowed ones
+  return allowed.empty() ? std::find(disallowed.begin(), disallowed.end(), vehicle_class) == disallowed.end()
+                         : std::find(allowed.begin(), allowed.end(), vehicle_class) != allowed.end();
 }
 
 std::optional<std::string> resolveToNonInternalLane(const std::string &lane_id) {
@@ -361,7 +397,7 @@ bool loadSumoMapOrigin(const std::string &sumo_config_file,
 
 std::optional<EgoSpawnPose> parseEgoSpawnPose(const std::string& pose_str, const rclcpp::Logger& logger) {
   if (pose_str.empty()) {
-    RCLCPP_ERROR(logger, "ego_spawn_pose is empty");
+    RCLCPP_ERROR(logger, "Pose is empty");
     return std::nullopt;
   }
 
@@ -395,7 +431,7 @@ std::optional<EgoSpawnPose> parseEgoSpawnPose(const std::string& pose_str, const
 
   if (vals.size() < 3) {
     RCLCPP_ERROR(logger,
-                 "Invalid ego_spawn_pose '%s': expected at least 3 values, e.g. "
+                 "Invalid pose '%s': expected at least 3 values, e.g. "
                  "\"x,y,yaw\" or \"lat,lon,yaw,wgs84\"",
                  pose_str.c_str());
     return std::nullopt;
@@ -403,7 +439,7 @@ std::optional<EgoSpawnPose> parseEgoSpawnPose(const std::string& pose_str, const
 
   if (vals.size() > 3) {
     RCLCPP_INFO(logger,
-                "ego_spawn_pose '%s': ignoring %zu optional value(s) between position and yaw",
+                "Pose '%s': ignoring %zu optional value(s) between position and yaw",
                 pose_str.c_str(), vals.size() - 3);
   }
 
@@ -431,8 +467,8 @@ std::optional<EgoSpawnPose> parseEgoSpawnPose(const std::string& pose_str, const
   return res;
 }
 
-bool addEgoVehicleWithRoute(const std::string &vehicle_id, const std::string &vehicle_type, double spawn_speed, 
-                            const rclcpp::Logger &logger) {
+bool addVehicleWithDummyRoute(const std::string &vehicle_id, const std::string &vehicle_type, double spawn_speed, 
+                              const rclcpp::Logger &logger) {
   const std::string route_base = vehicle_id + "_route";
   const auto existing_route_ids = libsumo::Route::getIDList();
   const std::unordered_set<std::string> existing_set(existing_route_ids.begin(), existing_route_ids.end());
@@ -448,12 +484,12 @@ bool addEgoVehicleWithRoute(const std::string &vehicle_id, const std::string &ve
       }
       libsumo::Vehicle::add(vehicle_id, route_id, vehicle_type, "now", "best", "0",
                             std::to_string(std::max(0.0, spawn_speed)));
-      RCLCPP_INFO(logger, "Created ego dummy route '%s' on edge '%s'",
-                  route_id.c_str(), edge.c_str());
+      RCLCPP_INFO(logger, "Created dummy route '%s' on edge '%s' for vehicle '%s'",
+                  route_id.c_str(), edge.c_str(), vehicle_id.c_str());
       return true;
     } catch (const libsumo::TraCIException &ex) {
-      RCLCPP_DEBUG(logger, "Edge '%s' rejected for ego vehicle departure: %s",
-                   edge.c_str(), ex.what());
+      RCLCPP_DEBUG(logger, "Edge '%s' rejected for departure of vehicle '%s': %s",
+                   edge.c_str(), vehicle_id.c_str(), ex.what());
       ++attempt;
     }
   }
@@ -473,7 +509,7 @@ void setVehicleColor(const std::string &vehicle_id, const std::vector<int64_t> &
   const int b = clamp_ch(color[2]);
   const int a = color.size() > 3 ? clamp_ch(color[3]) : 255;
   libsumo::Vehicle::setColor(vehicle_id, libsumo::TraCIColor{r, g, b, a});
-  RCLCPP_INFO(logger, "Set ego vehicle color to RGBA(%d, %d, %d, %d)", r, g, b, a);
+  RCLCPP_INFO(logger, "Set color of vehicle '%s' to RGBA(%d, %d, %d, %d)", vehicle_id.c_str(), r, g, b, a);
 }
 
 }  // namespace sumo_interface::utils

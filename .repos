@@ -1,9 +1,17 @@
 repositories:
-  perception_interfaces:
-    type: git
-    url: https://github.com/ika-rwth-aachen/perception_interfaces.git
-    version: v1.2.0
   ackermann_msgs:
     type: git
     url: https://github.com/ros-drivers/ackermann_msgs.git
     version: ros2
+  openads_etsi_its_conversion:
+    type: git
+    url: https://github.com/openads-project/openads_etsi_its_conversion.git
+    version: v1.3.0
+  perception_interfaces:
+    type: git
+    url: https://github.com/ika-rwth-aachen/perception_interfaces.git
+    version: v1.2.0
+  planning_interfaces:
+    type: git
+    url: https://github.com/ika-rwth-aachen/planning_interfaces.git
+    version: v1.2.0

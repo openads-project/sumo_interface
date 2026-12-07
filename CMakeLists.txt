@@ -14,12 +14,18 @@ find_package(GeographicLib REQUIRED)
 find_package(perception_msgs REQUIRED)
 find_package(perception_msgs_utils REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(route_planning_msgs REQUIRED)
 find_package(ackermann_msgs REQUIRED)
+find_package(etsi_its_cam_msgs REQUIRED)
+find_package(etsi_its_cpm_ts_msgs REQUIRED)
+find_package(etsi_its_msgs_utils REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(openads_etsi_its_conversion REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
 find_package(tinyxml2 REQUIRED)
 find_package(SDL2 REQUIRED)
 find_package(SDL2_ttf REQUIRED)
@@ -27,6 +33,8 @@ find_package(SDL2_ttf REQUIRED)
 set(TARGET_NAME sumo_interface)
 
 add_executable(${TARGET_NAME}
+  src/connected_vehicle_route.cpp
+  src/object_list_source.cpp
   src/sumo_interface.cpp
   src/utils.cpp
 )
@@ -49,14 +57,19 @@ target_include_directories(sumo_manual_control PUBLIC
 
 ament_target_dependencies(${TARGET_NAME}
   ackermann_msgs
+  etsi_its_cam_msgs
+  etsi_its_cpm_ts_msgs
+  etsi_its_msgs_utils
   geometry_msgs
   nav_msgs
   rclcpp
   perception_msgs
   perception_msgs_utils
+  route_planning_msgs
   sensor_msgs
   std_msgs
   tf2
+  tf2_ros
 )
 
 ament_target_dependencies(sumo_manual_control
@@ -69,6 +82,7 @@ find_library(SUMOCPP_LIB sumocpp)
 target_link_libraries(${TARGET_NAME}
   ${SUMOCPP_LIB}
   ${GeographicLib_LIBRARIES}
+  openads_etsi_its_conversion::openads_etsi_its_conversion
   tinyxml2::tinyxml2
 )
 
@@ -98,5 +112,32 @@ install(DIRECTORY config
   DESTINATION share/${PROJECT_NAME}
   OPTIONAL
 )
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(${TARGET_NAME}_test
+    test/test_connected_vehicle_route.cpp
+    test/test_object_list_source.cpp
+    src/connected_vehicle_route.cpp
+    src/object_list_source.cpp
+    src/utils.cpp
+  )
+  target_include_directories(${TARGET_NAME}_test PUBLIC include)
+  target_compile_features(${TARGET_NAME}_test PUBLIC cxx_std_17)
+  ament_target_dependencies(${TARGET_NAME}_test
+    etsi_its_cam_msgs
+    etsi_its_cpm_ts_msgs
+    geometry_msgs
+    perception_msgs
+    rclcpp
+    route_planning_msgs
+    tf2
+  )
+  target_link_libraries(${TARGET_NAME}_test
+    ${SUMOCPP_LIB}
+    ${GeographicLib_LIBRARIES}
+    tinyxml2::tinyxml2
+  )
+endif()
 
 ament_package()

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -34,6 +35,9 @@ double yawToSumoAngle(double yaw_rad);
 
 double wrapToPi(double angle);
 
+/// ROS time of a SUMO time in s: rounded to whole nanoseconds and shifted by the offset between both clocks.
+rclcpp::Time sumoToRosTime(double sumo_time, const rclcpp::Duration &clock_offset);
+
 struct TargetFrameConfig {
   bool enabled = false;
   std::string frame_id;
@@ -65,6 +69,13 @@ struct UtmTrackingState {
   bool initial_northp = true;
 };
 
+struct UtmCoordinates {
+  double x = 0.0;
+  double y = 0.0;
+  int zone = 0;
+  bool northp = true;
+};
+
 struct MapOrigin {
   double utm_x = 0.0;
   double utm_y = 0.0;
@@ -89,12 +100,27 @@ TargetFrameConfig createTargetFrameConfig(bool enabled,
                                           int utm_zone,
                                           bool utm_northp);
 
+/// Name of the TF frame of a UTM zone, e.g. "utm_32N".
+std::string utmFrameId(int zone, bool northp);
+
+/// UTM coordinates of the origin of the sumo_map frame.
+UtmCoordinates sumoMapOriginToUTM(const MapOrigin& origin);
+
 geometry_msgs::msg::TransformStamped computeSumoMapTransform(const rclcpp::Time& now,
                                                              const MapOrigin& origin);
+
+/// Transform from the UTM frame of the target frame's zone to the target frame.
+geometry_msgs::msg::TransformStamped computeTargetFrameTransform(const rclcpp::Time& now,
+                                                                 const TargetFrameConfig& target_config);
 
 geometry_msgs::msg::TransformStamped computeEgoVehicleTransform(
     const rclcpp::Time& now,
     double ego_x, double ego_y, double ego_yaw);
+
+/// Transform from sumo_map to a frame with the given 2D pose in sumo_map coordinates.
+geometry_msgs::msg::TransformStamped computeSumoMapChildTransform(const rclcpp::Time& now,
+                                                                  const std::string& child_frame_id,
+                                                                  double x, double y, double yaw);
 
 /// Projects SUMO cartesian coordinates to the appropriate output frame.
 TransformResult transformToFrame(double sumo_x,
@@ -113,7 +139,12 @@ bool withinRadius(const EgoFrameConfig &ego_config,
                   double sumo_y,
                   double radius);
 
+/// Whether an edge or lane lies within a junction, i.e. its ID starts with ':'.
 bool isInternalEdge(const std::string &edge_id);
+
+/// Whether a lane with the given permissions (libsumo::Lane::getAllowed and getDisallowed) allows a vehicle class.
+bool allowsVehicleClass(const std::vector<std::string> &allowed, const std::vector<std::string> &disallowed,
+                        const std::string &vehicle_class);
 
 std::optional<std::string> resolveToNonInternalLane(const std::string &lane_id);
 
@@ -135,11 +166,11 @@ struct EgoSpawnPose {
 ///   yaw is interpreted from +X axis (CCW positive) and converted to SUMO heading.
 std::optional<EgoSpawnPose> parseEgoSpawnPose(const std::string &pose_str, const rclcpp::Logger &logger);
 
-/// Adds the ego vehicle to the SUMO simulation by iterating non-internal edges
+/// Adds a vehicle to the SUMO simulation by iterating non-internal edges
 /// until one accepts the vehicle type for departure, then calls Vehicle::add.
 /// Returns true on success, false if no valid edge was found.
-bool addEgoVehicleWithRoute(const std::string &vehicle_id, const std::string &vehicle_type, double spawn_speed,
-                            const rclcpp::Logger &logger);
+bool addVehicleWithDummyRoute(const std::string &vehicle_id, const std::string &vehicle_type, double spawn_speed,
+                              const rclcpp::Logger &logger);
 
 /// Applies an RGBA color (3 or 4 int64 values clamped to [0,255]) to a SUMO vehicle.
 void setVehicleColor(const std::string &vehicle_id, const std::vector<int64_t> &color, const rclcpp::Logger &logger);
