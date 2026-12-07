@@ -1,5 +1,11 @@
 #include <sumo_interface/sumo_interface.hpp>
 
+#include <thread>
+
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 namespace utils = sumo_interface::utils;
 
 
@@ -54,6 +60,48 @@ int64_t makeInt64VehicleId(const std::string &vehicle_id) {
   constexpr auto max_int64 = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
   const auto hash = static_cast<uint64_t>(std::hash<std::string>{}(vehicle_id));
   return static_cast<int64_t>(hash & max_int64);
+}
+
+// Requests of the node's own TraCI client, as TraCI messages (big-endian: length, command length, command id, content):
+// setOrder(0), as simulation_time_controller uses 1, then a step to 1e9 s, a time SUMO never reaches. So the client
+// never holds a step, but keeps SUMO running after the other clients (SUMO stops for good once its last client closed).
+constexpr unsigned char OWN_TRACI_CLIENT_REQUESTS[] = {0, 0, 0, 10, 6, libsumo::CMD_SETORDER, 0, 0, 0, 0,
+                                                       0, 0, 0, 14, 10, libsumo::CMD_SIMSTEP, 0x41, 0xCD, 0xCD, 0x65, 0, 0, 0, 0};
+
+// Connects the node's own TraCI client, retrying until SUMO's TraCI server listens, and sends its requests. The
+// connection stays open as long as the node runs; SUMO's replies are never read.
+void connectOwnTraciClient(const int port) {
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(static_cast<uint16_t>(port));
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  while (true) {
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (connect(fd, reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) == 0) {
+      send(fd, OWN_TRACI_CLIENT_REQUESTS, sizeof(OWN_TRACI_CLIENT_REQUESTS), MSG_NOSIGNAL);
+      return;
+    }
+    ::close(fd);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+}
+
+// Whether fd is a socket of SUMO's TraCI server, i.e. has the local port traci_port. If SUMO has closed it and the
+// descriptor is reused, the new socket has another local port.
+bool isTraciServerSocket(const int fd, const int traci_port) {
+  sockaddr_in addr{};
+  socklen_t len = sizeof(addr);
+  return getsockname(fd, reinterpret_cast<sockaddr *>(&addr), &len) == 0 && addr.sin_family == AF_INET &&
+         ntohs(addr.sin_port) == traci_port;
+}
+
+// Hands every message already queued for the subscription to the callback, ahead of the executor
+template <typename SubscriptionT, typename CallbackT>
+void takeQueued(const SubscriptionT &subscription, const CallbackT &callback) {
+  using MessageT = typename SubscriptionT::element_type::ROSMessageType;
+  MessageT msg;
+  rclcpp::MessageInfo info;
+  while (subscription && subscription->take(msg, info)) callback(std::make_shared<MessageT>(msg));
 }
 
 }  // namespace
@@ -238,7 +286,7 @@ void SumoInterface::setup() {
     cmd.emplace_back("--remote-port");
     cmd.emplace_back(std::to_string(traci_server_port_));
     cmd.emplace_back("--num-clients");
-    cmd.emplace_back(std::to_string(traci_server_num_clients_));
+    cmd.emplace_back(std::to_string(traci_server_num_clients_ + 1));  // and the node's own client
 
     if (traci_server_num_clients_ > 0) {
         RCLCPP_INFO(this->get_logger(),
@@ -254,6 +302,8 @@ void SumoInterface::setup() {
   std::future<std::pair<int, std::string>> start_future = std::async(std::launch::async, [&cmd]() {
       return libsumo::Simulation::start(cmd);
   });
+  // SUMO waits for its TraCI clients while it starts, the node's own one included
+  if (enable_traci_server_) std::thread(connectOwnTraciClient, traci_server_port_).detach();
 
   RCLCPP_INFO(this->get_logger(), "Starting SUMO simulation...");
 
@@ -269,6 +319,16 @@ void SumoInterface::setup() {
 
   auto result = start_future.get();
   RCLCPP_INFO(this->get_logger(), "Started: %s", result.second.c_str());
+
+  if (enable_traci_server_) {
+    // SUMO's TraCI server runs in this process, so its sockets for the clients are among the node's file descriptors
+    for (const auto &entry : std::filesystem::directory_iterator("/proc/self/fd")) {
+      const int fd = std::stoi(entry.path().filename().string());
+      if (isTraciServerSocket(fd, traci_server_port_)) traci_sockets_.push_back(fd);
+    }
+    traci_clients_connected_ = traciClientsConnected();
+    if (traci_clients_connected_) RCLCPP_INFO(this->get_logger(), "TraCI clients connected: SUMO advances only when they step it");
+  }
 
   // Callback for dynamic parameter configuration
   parameters_callback_ = this->add_on_set_parameters_callback(std::bind(&SumoInterface::parametersCallback, this, std::placeholders::_1));
@@ -291,7 +351,7 @@ void SumoInterface::setup() {
   publishMapInfo();
 
   // Timer for repeatedly invoking a callback
-  sim_timer_ = this->create_wall_timer(std::chrono::duration<double>(sim_step_ / rt_factor_), std::bind(&SumoInterface::simCallback, this));
+  startSimTimer();
 
   if (!utils::loadSumoMapOrigin("/sumo-config/" + map_ + ".sumocfg", sumo_map_origin_, this->get_logger())) {
     RCLCPP_WARN(this->get_logger(), "Falling back to SUMO (0,0) for sumo_map origin");
@@ -365,8 +425,7 @@ void SumoInterface::simCallback() {
   double sim_time = libsumo::Simulation::getTime();
   RCLCPP_DEBUG(this->get_logger(), "SUMO simulation time: %f", sim_time);
   rosgraph_msgs::msg::Clock clock_msg;
-  clock_msg.clock.sec = static_cast<int32_t>(sim_time);
-  clock_msg.clock.nanosec = static_cast<uint32_t>((sim_time - clock_msg.clock.sec) * 1e9);
+  clock_msg.clock = rclcpp::Time(std::llround(sim_time * 1e9), RCL_ROS_TIME); // whole nanoseconds, rounded
   clock_publisher_->publish(clock_msg);
   
   // Publish object list at specified frequency
@@ -374,9 +433,41 @@ void SumoInterface::simCallback() {
     publishObjectLists(clock_msg.clock);
   }
 
-  // Apply ego control and step simulation
+  // Handle the control commands received by now, so they apply from this step on. The executor would run their callbacks
+  // only after this one, and while TraCI clients step SUMO, commands arrive during the previous step.
+  takeQueued(manual_control_override_sub_, [this](auto msg) { handleManualControlOverride(msg); });
+  takeQueued(manual_control_sub_, [this](auto msg) { handleManualControl(msg); });
+  takeQueued(automated_control_sub_, [this](auto msg) { handleAutomatedControl(msg); });
+
+  // Apply ego control and step simulation. With TraCI clients, SUMO holds the step until each of them has requested it.
   applyEgoControl();
-  libsumo::Simulation::step();
+  try {
+    libsumo::Simulation::step();
+  } catch (const std::exception &) {
+    // A stop signal fails a step that a TraCI client holds; the shutdown it triggers follows a moment later
+    if (rclcpp::ok() && rclcpp::sleep_for(std::chrono::milliseconds(100))) throw;
+  }
+
+  // Once the external TraCI clients have closed, SUMO runs on thanks to the node's own client: pace it again
+  if (traci_clients_connected_ && !traciClientsConnected()) {
+    traci_clients_connected_ = false;
+    RCLCPP_INFO(this->get_logger(), "TraCI clients have closed at sim time %.2f s: running alone at realtime_factor %.2f",
+                libsumo::Simulation::getTime(), rt_factor_);
+    startSimTimer();
+  }
+}
+
+void SumoInterface::startSimTimer() {
+  if (sim_timer_) sim_timer_->cancel();
+  // A period of 0 runs the next step at once: while TraCI clients step SUMO, they set the pace
+  const double period = traci_clients_connected_ ? 0.0 : sim_step_ / rt_factor_;
+  sim_timer_ = this->create_wall_timer(std::chrono::duration<double>(period), std::bind(&SumoInterface::simCallback, this));
+}
+
+bool SumoInterface::traciClientsConnected() const {
+  // SUMO closes its socket for a client once the client has closed; the one for the node's own client stays open
+  return std::count_if(traci_sockets_.begin(), traci_sockets_.end(),
+                       [this](const int fd) { return isTraciServerSocket(fd, traci_server_port_); }) > 1;
 }
 
 
