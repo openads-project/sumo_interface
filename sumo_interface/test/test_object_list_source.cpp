@@ -1,3 +1,6 @@
+// Copyright Institute for Automotive Engineering (ika), RWTH Aachen University
+// SPDX-License-Identifier: Apache-2.0
+
 #include <cmath>
 #include <functional>
 #include <map>
@@ -23,6 +26,9 @@ using sumo_interface::toFrame;
 const std::vector<Point2D> RITA_SENSOR_POLYGON{{-14.437, -36.705}, {25.474, -34.216}, {14.893, -2.832}, {14.893, 2.832},
                                                {25.474, 36.705},   {-14.437, 36.705}, {-0.447, 2.832},  {-0.447, -2.832}};
 
+/**
+ * @brief Poses are expressed in a rotated and translated frame.
+ */
 TEST(ToFrame, ExpressesPoseInRotatedAndTranslatedFrame) {
   const Pose2D frame{10.0, 5.0, M_PI / 2};  // x axis of the frame points north
 
@@ -37,11 +43,17 @@ TEST(ToFrame, ExpressesPoseInRotatedAndTranslatedFrame) {
   EXPECT_NEAR(left.yaw, -M_PI / 2, 1e-9);
 }
 
+/**
+ * @brief The yaw of a pose in a frame is wrapped to [-pi, pi).
+ */
 TEST(ToFrame, WrapsYaw) {
   const Pose2D pose = toFrame(Pose2D{0.0, 0.0, 170.0 * M_PI / 180.0}, Pose2D{0.0, 0.0, -170.0 * M_PI / 180.0});
   EXPECT_NEAR(pose.yaw, 20.0 * M_PI / 180.0, 1e-9);
 }
 
+/**
+ * @brief fromFrame is the inverse of toFrame.
+ */
 TEST(FromFrame, IsInverseOfToFrame) {
   const Pose2D frame{-20.0, 7.5, -2.3};
   const Point2D point{3.0, -12.0};
@@ -56,16 +68,22 @@ TEST(FromFrame, IsInverseOfToFrame) {
   EXPECT_NEAR(ahead.y, 15.0, 1e-9);
 }
 
+/**
+ * @brief The outline of a circular perception region lies on the circle.
+ */
 TEST(PerceptionRegion, CircularOutlineLiesOnCircle) {
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::CIRCULAR;
   region.radius = 50.0;
   const auto outline = region.outline();
   ASSERT_GE(outline.size(), 36u);
-  for (const auto &point : outline) EXPECT_NEAR(std::hypot(point.x, point.y), 50.0, 1e-9);
+  for (const auto& point : outline) EXPECT_NEAR(std::hypot(point.x, point.y), 50.0, 1e-9);
   EXPECT_NEAR(outline.front().x, 50.0, 1e-9);  // starts on the x axis
 }
 
+/**
+ * @brief The outline of a polygonal perception region is its polygon.
+ */
 TEST(PerceptionRegion, PolygonalOutlineIsPolygon) {
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::POLYGONAL;
@@ -78,6 +96,9 @@ TEST(PerceptionRegion, PolygonalOutlineIsPolygon) {
   }
 }
 
+/**
+ * @brief The polygon message of a perception region matches its outline.
+ */
 TEST(PerceptionRegion, PolygonMsgMatchesOutline) {
   PerceptionRegion polygonal;
   polygonal.shape = PerceptionRegion::Shape::POLYGONAL;
@@ -86,7 +107,7 @@ TEST(PerceptionRegion, PolygonMsgMatchesOutline) {
   circular.shape = PerceptionRegion::Shape::CIRCULAR;
   circular.radius = 75.0;
 
-  for (const auto &region : {polygonal, circular}) {
+  for (const auto& region : {polygonal, circular}) {
     const auto outline = region.outline();
     const auto msg = region.toPolygonMsg();
     ASSERT_EQ(msg.points.size(), outline.size());
@@ -98,6 +119,9 @@ TEST(PerceptionRegion, PolygonMsgMatchesOutline) {
   }
 }
 
+/**
+ * @brief The CPM shape of a circular perception region is a circle centred on the reference position.
+ */
 TEST(PerceptionRegion, CpmShapeOfCircleIsCentredCircle) {
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::CIRCULAR;
@@ -105,13 +129,16 @@ TEST(PerceptionRegion, CpmShapeOfCircleIsCentredCircle) {
   const auto shape = region.toCpmShape(1.0);  // a circle does not depend on the orientation
   ASSERT_TRUE(shape.has_value());
   EXPECT_EQ(shape->choice, etsi_its_cpm_ts_msgs::msg::Shape::CHOICE_CIRCULAR);
-  EXPECT_EQ(shape->circular.radius.value, 750);  // dm
+  EXPECT_EQ(shape->circular.radius.value, 750);                    // dm
   EXPECT_FALSE(shape->circular.shape_reference_point_is_present);  // centred on the CPM reference position
 
   region.radius = 1000.0;  // beyond the 409.5 m a CPM can carry
   EXPECT_EQ(region.toCpmShape(0.0)->circular.radius.value, etsi_its_cpm_ts_msgs::msg::StandardLength12b::MAX);
 }
 
+/**
+ * @brief The CPM shape of a polygonal perception region is rotated into the axes of the map.
+ */
 TEST(PerceptionRegion, CpmShapeOfPolygonIsRotatedIntoMapAxes) {
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::POLYGONAL;
@@ -121,7 +148,7 @@ TEST(PerceptionRegion, CpmShapeOfPolygonIsRotatedIntoMapAxes) {
   ASSERT_TRUE(shape.has_value());
   EXPECT_EQ(shape->choice, etsi_its_cpm_ts_msgs::msg::Shape::CHOICE_POLYGONAL);
   EXPECT_FALSE(shape->polygonal.shape_reference_point_is_present);
-  const auto &nodes = shape->polygonal.polygon.array;
+  const auto& nodes = shape->polygonal.polygon.array;
   ASSERT_EQ(nodes.size(), 4u);
   for (std::size_t i = 0; i < nodes.size(); ++i) {  // (x, y) -> (-y, x), in cm
     EXPECT_EQ(nodes[i].x_coordinate.value, static_cast<int16_t>(std::lround(-region.polygon[i].y * 100.0)));
@@ -135,6 +162,9 @@ TEST(PerceptionRegion, CpmShapeOfPolygonIsRotatedIntoMapAxes) {
   EXPECT_EQ(clamped[2].y_coordinate.value, etsi_its_cpm_ts_msgs::msg::CartesianCoordinate::NEGATIVE_OUT_OF_RANGE);
 }
 
+/**
+ * @brief Polygons with more nodes than a CPM can carry have no CPM shape.
+ */
 TEST(PerceptionRegion, CpmShapeOmitsPolygonWithTooManyNodes) {
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::POLYGONAL;
@@ -146,6 +176,9 @@ TEST(PerceptionRegion, CpmShapeOmitsPolygonWithTooManyNodes) {
   EXPECT_TRUE(region.toCpmShape(0.0).has_value());  // 16 nodes are allowed
 }
 
+/**
+ * @brief A circular perception region contains the points on its boundary.
+ */
 TEST(PerceptionRegion, CircularIncludesBoundary) {
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::CIRCULAR;
@@ -155,6 +188,9 @@ TEST(PerceptionRegion, CircularIncludesBoundary) {
   EXPECT_FALSE(region.contains(30.0, -40.1));
 }
 
+/**
+ * @brief A convex polygonal perception region contains exactly the points inside it.
+ */
 TEST(PerceptionRegion, PolygonalConvex) {
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::POLYGONAL;
@@ -165,20 +201,26 @@ TEST(PerceptionRegion, PolygonalConvex) {
   EXPECT_FALSE(region.contains(5.0, 5.1));
 }
 
+/**
+ * @brief The non-convex perception region of the RITA roadside units contains exactly the points inside it.
+ */
 TEST(PerceptionRegion, PolygonalNonConvexRitaSensor) {
   PerceptionRegion region;
   region.shape = PerceptionRegion::Shape::POLYGONAL;
   region.polygon = RITA_SENSOR_POLYGON;
-  EXPECT_TRUE(region.contains(5.0, 0.0));     // narrow strip along the x axis
+  EXPECT_TRUE(region.contains(5.0, 0.0));  // narrow strip along the x axis
   EXPECT_TRUE(region.contains(20.0, 20.0));
   EXPECT_TRUE(region.contains(-5.0, 20.0));
   EXPECT_TRUE(region.contains(20.0, -20.0));
-  EXPECT_FALSE(region.contains(20.0, 0.0));   // notch beyond the strip
-  EXPECT_FALSE(region.contains(-5.0, 0.0));   // notch behind the strip
+  EXPECT_FALSE(region.contains(20.0, 0.0));  // notch beyond the strip
+  EXPECT_FALSE(region.contains(-5.0, 0.0));  // notch behind the strip
   EXPECT_FALSE(region.contains(0.0, 40.0));
   EXPECT_FALSE(region.contains(30.0, 0.0));
 }
 
+/**
+ * @brief Source names must be usable as frame ID, topic name and SUMO vehicle ID.
+ */
 TEST(SourceName, MustBeUsableAsFrameTopicAndVehicleId) {
   EXPECT_TRUE(isValidSourceName("srisu1"));
   EXPECT_TRUE(isValidSourceName("connected_vehicle_2"));
@@ -188,12 +230,18 @@ TEST(SourceName, MustBeUsableAsFrameTopicAndVehicleId) {
   EXPECT_FALSE(isValidSourceName("rsu/1"));
 }
 
+/**
+ * @brief The default ETSI ITS station ID is a stable hash of the name.
+ */
 TEST(EtsiStationId, DefaultIsStableHashOfName) {
   EXPECT_EQ(defaultEtsiStationId("srisu1"), defaultEtsiStationId("srisu1"));
   EXPECT_NE(defaultEtsiStationId("srisu1"), defaultEtsiStationId("srisu2"));
   EXPECT_EQ(defaultEtsiStationId("ego"), static_cast<uint32_t>(std::hash<std::string>{}("ego")));
 }
 
+/**
+ * @brief ETSI ITS station IDs must lie within the range of the standard.
+ */
 TEST(EtsiStationId, MustLieWithinRangeOfStandard) {
   EXPECT_EQ(toEtsiStationId(0), 0u);
   EXPECT_EQ(toEtsiStationId(1001), 1001u);
@@ -205,14 +253,20 @@ TEST(EtsiStationId, MustLieWithinRangeOfStandard) {
 using Graph = std::map<std::string, std::vector<std::string>>;
 using Nodes = std::vector<std::string>;
 
+/**
+ * @brief The largest strongly connected component excludes map exits and areas reachable only one-way.
+ */
 TEST(LargestStronglyConnectedComponent, ExcludesMapExitsAndOneWayAreas) {
   // Ring road a-b-c-d with a one-way street into the loop x-y, which only paths (not in the graph) leave, and a road
   // e-f leaving the map; s only leads into the ring
-  const Graph graph{{"a", {"b", "e"}}, {"b", {"c"}},  {"c", {"d", "x"}}, {"d", {"a"}}, {"e", {"f"}}, {"f", {}},
-                    {"x", {"y", "path"}}, {"y", {"x"}}, {"s", {"a"}}};
+  const Graph graph{{"a", {"b", "e"}}, {"b", {"c"}},         {"c", {"d", "x"}}, {"d", {"a"}}, {"e", {"f"}},
+                    {"f", {}},         {"x", {"y", "path"}}, {"y", {"x"}},      {"s", {"a"}}};
   EXPECT_EQ(largestStronglyConnectedComponent(graph), (Nodes{"a", "b", "c", "d"}));
 }
 
+/**
+ * @brief The largest strongly connected component includes turnarounds and two-way streets.
+ */
 TEST(LargestStronglyConnectedComponent, IncludesTurnaroundsAndTwoWayStreets) {
   // Two-way street a-b with turnarounds at its ends, connected two-way to the one-way loop c-d-e
   const Graph graph{{"a", {"b", "-a"}}, {"-a", {"a"}}, {"b", {"-b", "c"}}, {"-b", {"-a", "b"}},
@@ -220,11 +274,17 @@ TEST(LargestStronglyConnectedComponent, IncludesTurnaroundsAndTwoWayStreets) {
   EXPECT_EQ(largestStronglyConnectedComponent(graph), (Nodes{"-a", "-b", "a", "b", "c", "d", "e"}));
 }
 
+/**
+ * @brief Of several strongly connected components, the largest is chosen.
+ */
 TEST(LargestStronglyConnectedComponent, ChoosesLargestComponent) {
   const Graph graph{{"a", {"b"}}, {"b", {"a", "c"}}, {"c", {"d"}}, {"d", {"e"}}, {"e", {"c"}}};
   EXPECT_EQ(largestStronglyConnectedComponent(graph), (Nodes{"c", "d", "e"}));
 }
 
+/**
+ * @brief Long chains do not overflow the stack, and empty graphs have no component.
+ */
 TEST(LargestStronglyConnectedComponent, HandlesLongChainsAndEmptyGraphs) {
   Graph ring;  // deep enough to overflow the stack of a recursive search
   constexpr int N = 200000;

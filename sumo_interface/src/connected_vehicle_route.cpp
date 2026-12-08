@@ -1,3 +1,6 @@
+// Copyright Institute for Automotive Engineering (ika), RWTH Aachen University
+// SPDX-License-Identifier: Apache-2.0
+
 #include <sumo_interface/connected_vehicle_route.hpp>
 
 #include <algorithm>
@@ -5,6 +8,7 @@
 #include <iterator>
 #include <limits>
 #include <stdexcept>
+#include <string_view>
 
 #include <libsumo/libsumo.h>
 #include <tf2/LinearMath/Quaternion.h>
@@ -19,7 +23,7 @@ using route_planning_msgs::msg::RegulatoryElement;
 using route_planning_msgs::msg::Route;
 using route_planning_msgs::msg::RouteElement;
 
-constexpr char ROUTE_FRAME_ID[] = "sumo_map";
+constexpr std::string_view ROUTE_FRAME_ID = "sumo_map";
 constexpr double LANE_PLANNING_LOOKAHEAD = 200.0;  // m of SUMO route beyond the published route used to plan the lanes
 constexpr double MAX_LANE_CHANGE_SPACING = 30.0;   // m between consecutive lane changes of the suggested lane
 constexpr double TURN_SIGNAL_DISTANCE = 30.0;      // m before a junction from which a turn is signaled
@@ -29,16 +33,16 @@ constexpr int UNREACHABLE = std::numeric_limits<int>::max() / 4;
 
 using utils::isInternalEdge;
 
-bool contains(const std::vector<std::string> &values, const std::string &value) {
+bool contains(const std::vector<std::string>& values, const std::string& value) {
   return std::find(values.begin(), values.end(), value) != values.end();
 }
 
 /// Predicate for finding a lane by its ID
-auto hasId(const std::string &id) {
-  return [&id](const auto *lane) { return lane->id == id; };
+auto hasId(const std::string& id) {
+  return [&id](const auto* lane) { return lane->id == id; };
 }
 
-geometry_msgs::msg::Point toPoint(const Point2D &point) {
+geometry_msgs::msg::Point toPoint(const Point2D& point) {
   geometry_msgs::msg::Point result;
   result.x = point.x;
   result.y = point.y;
@@ -46,7 +50,7 @@ geometry_msgs::msg::Point toPoint(const Point2D &point) {
 }
 
 /// Point at a lateral offset from a pose, positive to the left
-Point2D lateralPoint(const Pose2D &pose, double offset) {
+Point2D lateralPoint(const Pose2D& pose, double offset) {
   return Point2D{pose.x - std::sin(pose.yaw) * offset, pose.y + std::cos(pose.yaw) * offset};
 }
 
@@ -58,11 +62,9 @@ uint8_t speedLimitKmh(double max_speed) {
 
 }  // namespace
 
-double requiredRouteLengthAhead(const RouteConfig &config) {
-  return config.length_ahead + LANE_PLANNING_LOOKAHEAD;
-}
+double requiredRouteLengthAhead(const RouteConfig& config) { return config.length_ahead + LANE_PLANNING_LOOKAHEAD; }
 
-double polylineLength(const std::vector<Point2D> &polyline) {
+double polylineLength(const std::vector<Point2D>& polyline) {
   double length = 0.0;
   for (std::size_t i = 1; i < polyline.size(); ++i) {
     length += std::hypot(polyline[i].x - polyline[i - 1].x, polyline[i].y - polyline[i - 1].y);
@@ -70,7 +72,7 @@ double polylineLength(const std::vector<Point2D> &polyline) {
   return length;
 }
 
-std::vector<double> cumulativeLengths(const std::vector<Point2D> &polyline) {
+std::vector<double> cumulativeLengths(const std::vector<Point2D>& polyline) {
   std::vector<double> lengths;
   lengths.reserve(polyline.size());
   double length = 0.0;
@@ -81,24 +83,23 @@ std::vector<double> cumulativeLengths(const std::vector<Point2D> &polyline) {
   return lengths;
 }
 
-Pose2D poseOnPolyline(const std::vector<Point2D> &polyline, double offset) {
+Pose2D poseOnPolyline(const std::vector<Point2D>& polyline, double offset) {
   return poseOnPolyline(polyline, cumulativeLengths(polyline), offset);
 }
 
-Pose2D poseOnPolyline(const std::vector<Point2D> &polyline, const std::vector<double> &cumulative_lengths,
-                      double offset) {
+Pose2D poseOnPolyline(const std::vector<Point2D>& polyline, const std::vector<double>& cumulative_lengths, double offset) {
   if (polyline.empty() || cumulative_lengths.size() != polyline.size()) return Pose2D{};
   const double distance = std::max(0.0, offset);
   // Whether segment (i - 1, i) has a direction; shorter segments than 1e-9 m are skipped
-  const auto direction = [&polyline](std::size_t i, double &dx, double &dy) {
+  const auto direction = [&polyline](std::size_t i, double& dx, double& dy) {
     dx = polyline[i].x - polyline[i - 1].x;
     dy = polyline[i].y - polyline[i - 1].y;
     return std::hypot(dx, dy) >= 1e-9;
   };
   double dx = 0.0, dy = 0.0;
   // The first segment (i - 1, i) that reaches the distance, or the first one with a direction after it
-  for (auto i = static_cast<std::size_t>(
-         std::lower_bound(cumulative_lengths.begin() + 1, cumulative_lengths.end(), distance) - cumulative_lengths.begin());
+  for (auto i = static_cast<std::size_t>(std::lower_bound(cumulative_lengths.begin() + 1, cumulative_lengths.end(), distance) -
+                                         cumulative_lengths.begin());
        i < polyline.size(); ++i) {
     if (!direction(i, dx, dy)) continue;
     const double length = cumulative_lengths[i] - cumulative_lengths[i - 1];
@@ -112,7 +113,7 @@ Pose2D poseOnPolyline(const std::vector<Point2D> &polyline, const std::vector<do
   return Pose2D{polyline.front().x, polyline.front().y, 0.0};
 }
 
-std::vector<LanePlanStep> planLanes(const std::vector<EdgeLanes> &edges, int entry_lane) {
+std::vector<LanePlanStep> planLanes(const std::vector<EdgeLanes>& edges, int entry_lane) {
   const std::size_t n = edges.size();
   if (n == 0 || entry_lane < 0 || entry_lane >= edges.front().lane_count) return {};
 
@@ -154,7 +155,7 @@ std::vector<LanePlanStep> planLanes(const std::vector<EdgeLanes> &edges, int ent
       step.exit = best;
     }
     if (i + 1 < n && step.exit < static_cast<int>(edges[i].targets.size())) {
-      const auto &targets = edges[i].targets[step.exit];
+      const auto& targets = edges[i].targets[step.exit];
       for (std::size_t t = 0; t < targets.size(); ++t) {
         const int target = targets[t];
         if (target < 0 || target >= edges[i + 1].lane_count) continue;
@@ -196,7 +197,7 @@ std::optional<LinkRegulation> regulationOfLinkState(char state) {
   }
 }
 
-uint8_t turnSignalOfLinkDirection(const std::string &direction) {
+uint8_t turnSignalOfLinkDirection(const std::string& direction) {
   if (direction == "l" || direction == "L" || direction == "t") return LaneElement::SUGGESTED_TURN_SIGNAL_LEFT;
   if (direction == "r" || direction == "R") return LaneElement::SUGGESTED_TURN_SIGNAL_RIGHT;
   return LaneElement::SUGGESTED_TURN_SIGNAL_NONE;
@@ -212,26 +213,27 @@ uint8_t laneBoundaryType(bool crossing_from_left_allowed, bool crossing_from_rig
 /// Part of the lane path of a route: the drivable lanes of an edge or one internal lane through a junction
 struct ConnectedVehicleRouteBuilder::Segment {
   bool junction = false;
-  std::vector<const Lane *> lanes;    ///< drivable lanes from right to left, or the internal lane
-  int entry = 0;                      ///< lane in which the path enters the segment
-  int exit = 0;                       ///< lane in which the path leaves the segment
-  double length = 0.0;                ///< length of the entry lane, along which the segment is sampled
-  double lane_change_start = 0.0;     ///< offset from which the suggested lane may change
-  std::vector<double> lane_changes;   ///< offsets at which the suggested lane changes by one lane towards exit
-  std::optional<Link> link;           ///< edges: link of the exit lane towards the next edge
-  std::string direction;              ///< junctions: direction of their link
-  std::vector<int> following;         ///< per lane: continuing lane in the next segment, -1 if none
+  std::vector<const Lane*> lanes;    ///< drivable lanes from right to left, or the internal lane
+  int entry = 0;                     ///< lane in which the path enters the segment
+  int exit = 0;                      ///< lane in which the path leaves the segment
+  double length = 0.0;               ///< length of the entry lane, along which the segment is sampled
+  double lane_change_start = 0.0;    ///< offset from which the suggested lane may change
+  std::vector<double> lane_changes;  ///< offsets at which the suggested lane changes by one lane towards exit
+  std::optional<Link> link;          ///< edges: link of the exit lane towards the next edge
+  std::string direction;             ///< junctions: direction of their link
+  std::vector<int> following;        ///< per lane: continuing lane in the next segment, -1 if none
 
+  /// Suggested lane at an offset along the segment
   int suggestedLane(double offset) const {
-    const int passed = static_cast<int>(std::count_if(lane_changes.begin(), lane_changes.end(),
-                                                      [offset](double change) { return change <= offset; }));
+    const int passed = static_cast<int>(
+        std::count_if(lane_changes.begin(), lane_changes.end(), [offset](double change) { return change <= offset; }));
     return entry + (exit > entry ? passed : -passed);
   }
 };
 
-ConnectedVehicleRouteBuilder::ConnectedVehicleRouteBuilder(const RouteConfig &config) : config_(config) {}
+ConnectedVehicleRouteBuilder::ConnectedVehicleRouteBuilder(const RouteConfig& config) : config_(config) {}
 
-const ConnectedVehicleRouteBuilder::Lane &ConnectedVehicleRouteBuilder::lane(const std::string &lane_id) {
+const ConnectedVehicleRouteBuilder::Lane& ConnectedVehicleRouteBuilder::lane(const std::string& lane_id) {
   const auto cached = lanes_.find(lane_id);
   if (cached != lanes_.end()) return cached->second;
 
@@ -241,11 +243,11 @@ const ConnectedVehicleRouteBuilder::Lane &ConnectedVehicleRouteBuilder::lane(con
   if (!isInternalEdge(lane_id)) {
     try {
       lane.index = std::stoi(lane_id.substr(lane_id.rfind('_') + 1));
-    } catch (const std::exception &) {
+    } catch (const std::exception&) {
       lane.index = 0;
     }
   }
-  for (const auto &position : libsumo::Lane::getShape(lane_id).value) lane.shape.push_back(Point2D{position.x, position.y});
+  for (const auto& position : libsumo::Lane::getShape(lane_id).value) lane.shape.push_back(Point2D{position.x, position.y});
   lane.cumulative_lengths = cumulativeLengths(lane.shape);
   lane.length = libsumo::Lane::getLength(lane_id);
   lane.width = libsumo::Lane::getWidth(lane_id);
@@ -254,7 +256,7 @@ const ConnectedVehicleRouteBuilder::Lane &ConnectedVehicleRouteBuilder::lane(con
   lane.disallowed = libsumo::Lane::getDisallowed(lane_id);
   lane.change_left = libsumo::Lane::getChangePermissions(lane_id, libsumo::LANECHANGE_LEFT);
   lane.change_right = libsumo::Lane::getChangePermissions(lane_id, libsumo::LANECHANGE_RIGHT);
-  for (const auto &connection : libsumo::Lane::getLinks(lane_id)) {
+  for (const auto& connection : libsumo::Lane::getLinks(lane_id)) {
     Link link;
     link.to_lane = connection.approachedLane;
     link.direction = connection.direction;
@@ -271,29 +273,29 @@ const ConnectedVehicleRouteBuilder::Lane &ConnectedVehicleRouteBuilder::lane(con
   return lanes_.emplace(lane_id, std::move(lane)).first->second;
 }
 
-const std::vector<const ConnectedVehicleRouteBuilder::Lane *> &ConnectedVehicleRouteBuilder::drivableLanes(
-  const std::string &edge, const std::string &vehicle_class) {
+const std::vector<const ConnectedVehicleRouteBuilder::Lane*>& ConnectedVehicleRouteBuilder::drivableLanes(
+    const std::string& edge, const std::string& vehicle_class) {
   const std::string key = edge + '\n' + vehicle_class;
   const auto cached = drivable_lanes_.find(key);
   if (cached != drivable_lanes_.end()) return cached->second;
 
-  std::vector<const Lane *> drivable;
+  std::vector<const Lane*> drivable;
   for (int index = 0; index < libsumo::Edge::getLaneNumber(edge); ++index) {
-    const Lane &candidate = lane(edge + "_" + std::to_string(index));
+    const Lane& candidate = lane(edge + "_" + std::to_string(index));
     if (utils::allowsVehicleClass(candidate.allowed, candidate.disallowed, vehicle_class)) drivable.push_back(&candidate);
   }
   return drivable_lanes_.emplace(key, std::move(drivable)).first->second;
 }
 
-std::string ConnectedVehicleRouteBuilder::trafficLightOfLink(const std::string &from_lane, const Link &link) {
-  const auto key = [](const std::string &from, const std::string &via, const std::string &to) {
+std::string ConnectedVehicleRouteBuilder::trafficLightOfLink(const std::string& from_lane, const Link& link) {
+  const auto key = [](const std::string& from, const std::string& via, const std::string& to) {
     return from + '\n' + via + '\n' + to;
   };
   if (!traffic_lights_) {
     traffic_lights_.emplace();
-    for (const auto &tls : libsumo::TrafficLight::getIDList()) {
-      for (const auto &signal_links : libsumo::TrafficLight::getControlledLinks(tls)) {
-        for (const auto &controlled : signal_links) {
+    for (const auto& tls : libsumo::TrafficLight::getIDList()) {
+      for (const auto& signal_links : libsumo::TrafficLight::getControlledLinks(tls)) {
+        for (const auto& controlled : signal_links) {
           (*traffic_lights_)[key(controlled.fromLane, controlled.viaLane, controlled.toLane)] = tls;
         }
       }
@@ -303,8 +305,9 @@ std::string ConnectedVehicleRouteBuilder::trafficLightOfLink(const std::string &
   return found != traffic_lights_->end() ? found->second : "";
 }
 
-Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const builtin_interfaces::msg::Time &stamp,
-                                          const rclcpp::Duration &clock_offset) {
+Route ConnectedVehicleRouteBuilder::build(const std::string& vehicle_id,
+                                          const builtin_interfaces::msg::Time& stamp,
+                                          const rclcpp::Duration& clock_offset) {
   const std::string vehicle_class = libsumo::VehicleType::getVehicleClass(libsumo::Vehicle::getTypeID(vehicle_id));
   const auto route_edges = libsumo::Vehicle::getRoute(vehicle_id);
   const int route_index = libsumo::Vehicle::getRouteIndex(vehicle_id);
@@ -313,14 +316,14 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
     throw std::runtime_error("the vehicle is not on a lane of its route");
   }
   const bool on_junction = isInternalEdge(vehicle_lane_id);
-  const Lane &vehicle_lane = lane(vehicle_lane_id);
+  const Lane& vehicle_lane = lane(vehicle_lane_id);
   // Positions on lanes refer to their SUMO length, which may differ from the length of their shape
-  const double vehicle_offset = vehicle_lane.length > 0.0
-                                  ? libsumo::Vehicle::getLanePosition(vehicle_id) * vehicle_lane.shapeLength() / vehicle_lane.length
-                                  : 0.0;
+  const double vehicle_offset =
+      vehicle_lane.length > 0.0 ? libsumo::Vehicle::getLanePosition(vehicle_id) * vehicle_lane.shapeLength() / vehicle_lane.length
+                                : 0.0;
   const double odometer = libsumo::Vehicle::getDistance(vehicle_id);
 
-  const auto junctionSegment = [this](const std::string &lane_id, const std::string &direction) {
+  const auto junctionSegment = [this](const std::string& lane_id, const std::string& direction) {
     Segment segment;
     segment.junction = true;
     segment.lanes = {&lane(lane_id)};
@@ -337,7 +340,7 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
     std::string lane_id = vehicle_lane_id;
     while (isInternalEdge(lane_id) && ahead.size() < MAX_VIA_LANES) {
       ahead.push_back(junctionSegment(lane_id, ""));
-      const auto &links = lane(lane_id).links;
+      const auto& links = lane(lane_id).links;
       if (links.empty()) throw std::runtime_error("the junction lane " + lane_id + " has no successor");
       lane_id = links.front().via_lanes.empty() ? links.front().to_lane : links.front().via_lanes.front();
     }
@@ -347,12 +350,12 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
     first_edge = static_cast<std::size_t>(edge - route_edges.begin());
   }
 
-  std::vector<std::vector<const Lane *>> edge_lanes;          // drivable lanes per edge, right to left
-  std::vector<std::vector<std::vector<const Link *>>> edge_links;  // per edge and lane: links to the next edge
+  std::vector<std::vector<const Lane*>> edge_lanes;               // drivable lanes per edge, right to left
+  std::vector<std::vector<std::vector<const Link*>>> edge_links;  // per edge and lane: links to the next edge
   std::vector<EdgeLanes> plan_input;
   double length_ahead = on_junction ? 0.0 : -vehicle_offset;
   for (std::size_t i = first_edge; i < route_edges.size() && length_ahead < requiredRouteLengthAhead(config_); ++i) {
-    const auto &drivable = drivableLanes(route_edges[i], vehicle_class);
+    const auto& drivable = drivableLanes(route_edges[i], vehicle_class);
     if (drivable.empty()) break;
     length_ahead += drivable.front()->shapeLength();
     edge_lanes.push_back(drivable);
@@ -363,11 +366,11 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
     edge.targets.resize(edge_lanes[i].size());
     edge_links.emplace_back(edge_lanes[i].size());
     if (i + 1 < edge_lanes.size()) {
-      const auto &next = edge_lanes[i + 1];
+      const auto& next = edge_lanes[i + 1];
       for (std::size_t l = 0; l < edge_lanes[i].size(); ++l) {
         // straight links first, as they are preferred among equally good links
         for (const bool straight : {true, false}) {
-          for (const auto &link : edge_lanes[i][l]->links) {
+          for (const auto& link : edge_lanes[i][l]->links) {
             const auto target = std::find_if(next.begin(), next.end(), hasId(link.to_lane));
             if (target == next.end() || (link.direction == "s") != straight) continue;
             edge.targets[l].push_back(static_cast<int>(target - next.begin()));
@@ -394,7 +397,7 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
     if (plan[i].target >= 0) segment.link = *edge_links[i][segment.exit][plan[i].target_link];
     ahead.push_back(segment);
     if (segment.link) {
-      for (const auto &via : segment.link->via_lanes) ahead.push_back(junctionSegment(via, segment.link->direction));
+      for (const auto& via : segment.link->via_lanes) ahead.push_back(junctionSegment(via, segment.link->direction));
     }
   }
 
@@ -402,17 +405,17 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
   std::vector<Segment> behind;  // reversed
   std::string first_lane_id = vehicle_lane_id;
   double missing_behind = config_.length_behind - vehicle_offset;
-  for (int i = on_junction ? route_index : route_index - 1, count = 0;
-       missing_behind > 0.0 && i >= 0 && count < MAX_EDGES_BEHIND; --i, ++count) {
-    const auto &drivable = drivableLanes(route_edges[i], vehicle_class);
+  for (int i = on_junction ? route_index : route_index - 1, count = 0; missing_behind > 0.0 && i >= 0 && count < MAX_EDGES_BEHIND;
+       --i, ++count) {
+    const auto& drivable = drivableLanes(route_edges[i], vehicle_class);
     bool found = false;
     for (std::size_t l = 0; l < drivable.size() && !found; ++l) {
-      for (const auto &link : drivable[l]->links) {
+      for (const auto& link : drivable[l]->links) {
         auto vias_end = link.via_lanes.end();
         if (isInternalEdge(first_lane_id)) {
           vias_end = std::find(link.via_lanes.begin(), link.via_lanes.end(), first_lane_id);
           if (vias_end == link.via_lanes.end()) continue;
-          for (auto &segment : ahead) {  // the junction the vehicle is on belongs to this link
+          for (auto& segment : ahead) {  // the junction the vehicle is on belongs to this link
             if (!segment.junction) break;
             segment.direction = link.direction;
           }
@@ -444,10 +447,10 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
 
   // Continuation of each lane into the next segment
   for (std::size_t j = 0; j < segments.size(); ++j) {
-    auto &segment = segments[j];
+    auto& segment = segments[j];
     segment.following.assign(segment.lanes.size(), -1);
     if (j + 1 == segments.size()) break;
-    const auto &next = segments[j + 1];
+    const auto& next = segments[j + 1];
     if (next.junction) {
       segment.following[segment.exit] = 0;  // only the lane of the path continues through the junction
     } else if (segment.junction) {
@@ -459,7 +462,7 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
           segment.following[l] = next.entry;
           continue;
         }
-        for (const auto &link : segment.lanes[l]->links) {
+        for (const auto& link : segment.lanes[l]->links) {
           const auto target = std::find_if(next.lanes.begin(), next.lanes.end(), hasId(link.to_lane));
           if (target != next.lanes.end() && link.via_lanes.empty()) {
             segment.following[l] = static_cast<int>(target - next.lanes.begin());
@@ -471,37 +474,37 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
   }
 
   // Lane changes of the suggested lane, spread over the edge on which they are needed
-  for (auto &segment : segments) {
+  for (auto& segment : segments) {
     if (segment.junction || segment.entry == segment.exit) continue;
     const int changes = std::abs(segment.exit - segment.entry);
-    const double spacing = std::min(std::max(0.0, segment.length - segment.lane_change_start) / (changes + 1),
-                                    MAX_LANE_CHANGE_SPACING);
+    const double spacing =
+        std::min(std::max(0.0, segment.length - segment.lane_change_start) / (changes + 1), MAX_LANE_CHANGE_SPACING);
     for (int k = 1; k <= changes; ++k) segment.lane_changes.push_back(segment.lane_change_start + k * spacing);
   }
 
   // --- Route elements at multiples of the sampling distance of the distance driven by the vehicle (s) ---
   std::vector<double> segment_start{0.0};
-  for (const auto &segment : segments) segment_start.push_back(segment_start.back() + segment.length);
+  for (const auto& segment : segments) segment_start.push_back(segment_start.back() + segment.length);
   const double vehicle_position = segment_start[vehicle_segment] + vehicle_offset;  // along the path
   const double window_start = std::max(0.0, vehicle_position - config_.length_behind);
   const double window_end = std::min(segment_start.back(), vehicle_position + config_.length_ahead);
   const auto pathPosition = [&](double s) { return vehicle_position + (s - odometer); };
   const double ds = config_.sampling_distance;
-  const auto first_k = static_cast<long long>(std::ceil((odometer + window_start - vehicle_position) / ds - 1e-9));
-  const auto last_k = static_cast<long long>(std::floor((odometer + window_end - vehicle_position) / ds + 1e-9));
+  const auto first_k = static_cast<int64_t>(std::ceil((odometer + window_start - vehicle_position) / ds - 1e-9));
+  const auto last_k = static_cast<int64_t>(std::floor((odometer + window_end - vehicle_position) / ds + 1e-9));
 
   Route route;
   route.header.stamp = stamp;
   route.header.frame_id = ROUTE_FRAME_ID;
   std::vector<std::size_t> element_segments;
   std::vector<double> element_positions;
-  for (long long k = first_k; k <= last_k; ++k) {
+  for (int64_t k = first_k; k <= last_k; ++k) {
     const double s = static_cast<double>(k) * ds;
     const double position = pathPosition(s);
     const auto upper = std::upper_bound(segment_start.begin(), segment_start.end(), position);
-    const std::size_t j = std::min(static_cast<std::size_t>(std::max<std::ptrdiff_t>(upper - segment_start.begin() - 1, 0)),
-                                   segments.size() - 1);
-    const Segment &segment = segments[j];
+    const std::size_t j =
+        std::min(static_cast<std::size_t>(std::max<std::ptrdiff_t>(upper - segment_start.begin() - 1, 0)), segments.size() - 1);
+    const Segment& segment = segments[j];
     const double offset = position - segment_start[j];
     const int lane_count = static_cast<int>(segment.lanes.size());
     const int suggested = segment.junction ? 0 : segment.suggestedLane(offset);
@@ -520,7 +523,7 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
     element.suggested_lane_idx = static_cast<uint8_t>(lane_count - 1 - suggested);  // messages list lanes left to right
     const double fraction = segment.length > 0.0 ? offset / segment.length : 0.0;
     for (int l = lane_count - 1; l >= 0; --l) {
-      const Lane &current = *segment.lanes[l];
+      const Lane& current = *segment.lanes[l];
       const Pose2D pose = current.poseAt(segment.junction ? offset : fraction * current.shapeLength());
       LaneElement lane_element;
       lane_element.reference_pose.position = toPoint(Point2D{pose.x, pose.y});
@@ -537,14 +540,14 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
       if (!segment.junction) {
         // neighbors are drivable lanes directly next to this one; lanes for other vehicle classes cannot be crossed
         if (l + 1 < lane_count && segment.lanes[l + 1]->index == current.index + 1) {
-          const Lane &left = *segment.lanes[l + 1];
-          lane_element.left_boundary.type = laneBoundaryType(contains(left.change_right, vehicle_class),
-                                                             contains(current.change_left, vehicle_class));
+          const Lane& left = *segment.lanes[l + 1];
+          lane_element.left_boundary.type =
+              laneBoundaryType(contains(left.change_right, vehicle_class), contains(current.change_left, vehicle_class));
         }
         if (l > 0 && segment.lanes[l - 1]->index == current.index - 1) {
-          const Lane &right = *segment.lanes[l - 1];
-          lane_element.right_boundary.type = laneBoundaryType(contains(current.change_right, vehicle_class),
-                                                              contains(right.change_left, vehicle_class));
+          const Lane& right = *segment.lanes[l - 1];
+          lane_element.right_boundary.type =
+              laneBoundaryType(contains(current.change_right, vehicle_class), contains(right.change_left, vehicle_class));
         }
       }
       lane_element.speed_limit = speedLimitKmh(current.max_speed);
@@ -561,10 +564,10 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
 
   // Following lanes and changes of the suggested lane between consecutive route elements
   for (std::size_t k = 0; k < route.route_elements.size(); ++k) {
-    auto &element = route.route_elements[k];
+    auto& element = route.route_elements[k];
     const bool last = k + 1 == route.route_elements.size();
     for (std::size_t m = 0; m < element.lane_elements.size(); ++m) {
-      auto &lane_element = element.lane_elements[m];
+      auto& lane_element = element.lane_elements[m];
       lane_element.has_following_lane_idx = false;
       if (last) continue;
       int lane_index = static_cast<int>(element.lane_elements.size() - 1 - m);
@@ -576,22 +579,22 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
       lane_element.has_following_lane_idx = true;
       lane_element.following_lane_idx = static_cast<uint8_t>(segments[next_segment].lanes.size() - 1 - lane_index);
     }
-    const auto &suggested = element.lane_elements[element.suggested_lane_idx];
+    const auto& suggested = element.lane_elements[element.suggested_lane_idx];
     element.will_change_suggested_lane =
-      !last && !(suggested.has_following_lane_idx &&
-                 suggested.following_lane_idx == route.route_elements[k + 1].suggested_lane_idx);
+        !last &&
+        (!suggested.has_following_lane_idx || suggested.following_lane_idx != route.route_elements[k + 1].suggested_lane_idx);
   }
 
   // Regulatory elements of the junctions, in the last route element before their stop line
   for (std::size_t j = 0; j < segments.size(); ++j) {
-    const Segment &segment = segments[j];
+    const Segment& segment = segments[j];
     if (segment.junction || !segment.link) continue;
     const double stop_line = segment_start[j + 1];
     if (stop_line < element_positions.front() || stop_line > window_end) continue;
-    const Lane &approach = *segment.lanes[segment.exit];
-    const std::string &from_lane = approach.id;
+    const Lane& approach = *segment.lanes[segment.exit];
+    const std::string& from_lane = approach.id;
     char state = '\0';
-    for (const auto &connection : libsumo::Lane::getLinks(from_lane)) {
+    for (const auto& connection : libsumo::Lane::getLinks(from_lane)) {
       const std::string via = segment.link->via_lanes.empty() ? "" : segment.link->via_lanes.front();
       if (connection.approachedLane == segment.link->to_lane && connection.approachedInternal == via &&
           !connection.state.empty()) {
@@ -617,9 +620,9 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
     }
 
     const auto before = std::upper_bound(element_positions.begin(), element_positions.end(), stop_line + 1e-9);
-    auto &element = route.route_elements[static_cast<std::size_t>(before - element_positions.begin()) - 1];
+    auto& element = route.route_elements[static_cast<std::size_t>(before - element_positions.begin()) - 1];
     element.lane_elements[element.suggested_lane_idx].regulatory_element_idcs.push_back(
-      static_cast<uint8_t>(element.regulatory_elements.size()));
+        static_cast<uint8_t>(element.regulatory_elements.size()));
     element.regulatory_elements.push_back(regulatory_element);
   }
 
@@ -638,13 +641,13 @@ Route ConnectedVehicleRouteBuilder::build(const std::string &vehicle_id, const b
   } else {
     route.destination_route_element_idx = Route::INVALID_ROUTE_ELEMENT_IDX;
   }
-  const auto &destination_lanes = drivableLanes(route_edges.back(), vehicle_class);
+  const auto& destination_lanes = drivableLanes(route_edges.back(), vehicle_class);
   if (destination_on_path) {
-    const Lane &destination_lane = *segments.back().lanes[segments.back().exit];
+    const Lane& destination_lane = *segments.back().lanes[segments.back().exit];
     const Pose2D end = destination_lane.poseAt(destination_lane.shapeLength());
     route.destination = toPoint(Point2D{end.x, end.y});
   } else if (!destination_lanes.empty()) {
-    const Lane &destination_lane = *destination_lanes.front();
+    const Lane& destination_lane = *destination_lanes.front();
     const Pose2D end = destination_lane.poseAt(destination_lane.shapeLength());
     route.destination = toPoint(Point2D{end.x, end.y});
   }

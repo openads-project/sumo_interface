@@ -1,9 +1,17 @@
+// Copyright Institute for Automotive Engineering (ika), RWTH Aachen University
+// SPDX-License-Identifier: Apache-2.0
+
 #include "sumo_interface/sumo_manual_control.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
+#include <iomanip>
+#include <iostream>
+#include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -11,9 +19,7 @@
 
 namespace {
 
-inline double clamp(double v, double lo, double hi) {
-  return std::max(lo, std::min(hi, v));
-}
+inline double clamp(double v, double lo, double hi) { return std::max(lo, std::min(hi, v)); }
 
 inline double approach(double value, double target, double rate, double dt) {
   const double step = rate * dt;
@@ -23,43 +29,70 @@ inline double approach(double value, double target, double rate, double dt) {
   return value + (target > value ? step : -step);
 }
 
-// Simple RAII helpers to clean SDL resources
-struct SdlTexture {
-  SDL_Texture *ptr = nullptr;
-  ~SdlTexture() {
-    if (ptr) SDL_DestroyTexture(ptr);
-  }
-};
+/// Formats a number with the given number of decimals
+std::string formatNumber(double value, int precision) {
+  std::ostringstream stream;
+  stream << std::fixed << std::setprecision(precision) << value;
+  return stream.str();
+}
 
-struct SdlSurface {
-  SDL_Surface *ptr = nullptr;
-  ~SdlSurface() {
-    if (ptr) SDL_FreeSurface(ptr);
+/// Reads the keyboard input of a GUI frame
+InputState readInput() {
+  InputState state;
+  SDL_Event e{};
+  while (SDL_PollEvent(&e) != 0) {
+    if (e.type == SDL_QUIT) {
+      state.quit = true;
+    } else if (e.type == SDL_KEYDOWN && e.key.repeat == 0) {
+      const SDL_Keycode key = e.key.keysym.sym;
+      state.quit = state.quit || key == SDLK_ESCAPE;
+      state.reset = state.reset || key == SDLK_r;
+      state.full_stop = state.full_stop || key == SDLK_SPACE;
+      state.center_steer = state.center_steer || key == SDLK_0;
+      state.toggle_reverse = state.toggle_reverse || key == SDLK_q;
+      state.toggle_manual_override = state.toggle_manual_override || key == SDLK_b;
+    }
   }
-};
+
+  const Uint8* const keys = SDL_GetKeyboardState(nullptr);  // C array of key states indexed by scancode
+  const auto pressed = [keys](std::initializer_list<SDL_Scancode> scancodes) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    return std::any_of(scancodes.begin(), scancodes.end(), [keys](SDL_Scancode scancode) { return keys[scancode] != 0; });
+  };
+  state.throttle = pressed({SDL_SCANCODE_W, SDL_SCANCODE_UP});
+  state.brake = pressed({SDL_SCANCODE_S, SDL_SCANCODE_DOWN});
+  state.steer_left = pressed({SDL_SCANCODE_A, SDL_SCANCODE_LEFT});
+  state.steer_right = pressed({SDL_SCANCODE_D, SDL_SCANCODE_RIGHT});
+  state.full_stop = state.full_stop || pressed({SDL_SCANCODE_SPACE});
+  return state;
+}
 }  // namespace
 
-ManualControlGui::ManualControlGui()
-    : Node("manual_control") {
-  max_speed_ = this->declare_parameter<double>("max_speed", 20.0);
-  max_steering_ = this->declare_parameter<double>("max_steering", 0.6);
-  accel_rate_ = this->declare_parameter<double>("accel_rate", 3.0);           // m/s^2
-  brake_rate_ = this->declare_parameter<double>("brake_rate", 6.0);           // m/s^2 toward 0
-  freewheel_decay_ = this->declare_parameter<double>("speed_decay", 2.5);     // m/s^2 toward 0
-  steering_rate_ = this->declare_parameter<double>("steering_rate", 1.5);     // rad/s
-  steering_decay_ = this->declare_parameter<double>("steering_decay", 2.5);   // rad/s toward 0
-  publish_rate_hz_ = this->declare_parameter<double>("publish_rate_hz", 60.0);
+template <typename T>
+void ManualControlGui::declareAndLoadParameter(const std::string& name, T& param, const std::string& description) {
+  rcl_interfaces::msg::ParameterDescriptor descriptor;
+  descriptor.description = description;
+  param = this->declare_parameter(name, param, descriptor);
+}
+
+ManualControlGui::ManualControlGui() : Node("manual_control") {
+  declareAndLoadParameter("max_speed", max_speed_, "Maximum ego speed in m/s");
+  declareAndLoadParameter("max_steering", max_steering_, "Maximum steering angle in rad");
+  declareAndLoadParameter("accel_rate", accel_rate_, "Acceleration rate in m/s^2");
+  declareAndLoadParameter("brake_rate", brake_rate_, "Braking rate in m/s^2");
+  declareAndLoadParameter("speed_decay", freewheel_decay_, "Speed decay rate in m/s^2 when coasting");
+  declareAndLoadParameter("steering_rate", steering_rate_, "Steering rate in rad/s");
+  declareAndLoadParameter("steering_decay", steering_decay_, "Steering decay rate in rad/s toward center");
+  declareAndLoadParameter("publish_rate_hz", publish_rate_hz_, "Control command publish rate in Hz");
 
   controls_manual_pub_ = this->create_publisher<ackermann_msgs::msg::AckermannDriveStamped>("~/controls_manual", 10);
   manual_control_override_pub_ = this->create_publisher<std_msgs::msg::Bool>("~/manual_control_override", 10);
 
-  RCLCPP_INFO(this->get_logger(),
-              "SUMO manual control started. Publishing manual controls on %s and override state on %s",
-              controls_manual_pub_->get_topic_name(),
-              manual_control_override_pub_->get_topic_name());
+  RCLCPP_INFO(this->get_logger(), "SUMO manual control started. Publishing manual controls on %s and override state on %s",
+              controls_manual_pub_->get_topic_name(), manual_control_override_pub_->get_topic_name());
 }
 
-void ManualControlGui::update(const InputState &input, double dt) {
+void ManualControlGui::update(const InputState& input, double dt) {
   handleInput(input, dt);
   publishThrottled();
 }
@@ -71,15 +104,14 @@ double ManualControlGui::max_steering() const { return max_steering_; }
 bool ManualControlGui::reverse_mode() const { return reverse_mode_; }
 bool ManualControlGui::manual_control_override_enabled() const { return manual_control_override_; }
 
-void ManualControlGui::handleInput(const InputState &input, double dt) {
+void ManualControlGui::handleInput(const InputState& input, double dt) {
   if (input.toggle_reverse) {
     reverse_mode_ = !reverse_mode_;
   }
 
   if (input.toggle_manual_override) {
     manual_control_override_ = !manual_control_override_;
-    RCLCPP_INFO(this->get_logger(), "Manual control override %s",
-                manual_control_override_ ? "enabled" : "disabled");
+    RCLCPP_INFO(this->get_logger(), "Manual control override %s", manual_control_override_ ? "enabled" : "disabled");
   }
 
   const bool manual_driving_input = input.throttle || input.brake || input.steer_left || input.steer_right || input.full_stop;
@@ -139,8 +171,8 @@ void ManualControlGui::publishThrottled() {
   ackermann_msgs::msg::AckermannDriveStamped msg;
   msg.header.stamp = now;
   msg.header.frame_id = "keyboard_gui";
-  msg.drive.speed = current_speed_;
-  msg.drive.steering_angle = current_steering_;
+  msg.drive.speed = static_cast<float>(current_speed_);
+  msg.drive.steering_angle = static_cast<float>(current_steering_);
   controls_manual_pub_->publish(msg);
 
   std_msgs::msg::Bool override_msg;
@@ -158,33 +190,33 @@ GuiApp::GuiApp(std::shared_ptr<ManualControlGui> node, int width, int height)
   }
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
 
-  window_ = SDL_CreateWindow("SUMO Manual Control", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                             width_, height_, SDL_WINDOW_SHOWN);
-  if (!window_) {
+  window_ =
+      SDL_CreateWindow("SUMO Manual Control", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width_, height_, SDL_WINDOW_SHOWN);
+  if (window_ == nullptr) {
     throw std::runtime_error(std::string("Failed to create window: ") + SDL_GetError());
   }
 
   renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-  if (!renderer_) {
+  if (renderer_ == nullptr) {
     throw std::runtime_error(std::string("Failed to create renderer: ") + SDL_GetError());
   }
 
   font_ = TTF_OpenFont("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 14);
-  if (!font_) {
+  if (font_ == nullptr) {
     throw std::runtime_error(std::string("Could not load font DejaVuSans.ttf"));
   }
 
   big_font_ = TTF_OpenFont("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 22);
-  if (!big_font_) {
+  if (big_font_ == nullptr) {
     throw std::runtime_error(std::string("Could not load font DejaVuSans.ttf"));
   }
 }
 
 GuiApp::~GuiApp() {
-  if (big_font_) TTF_CloseFont(big_font_);
-  if (font_) TTF_CloseFont(font_);
-  if (renderer_) SDL_DestroyRenderer(renderer_);
-  if (window_) SDL_DestroyWindow(window_);
+  TTF_CloseFont(big_font_);  // SDL and SDL_ttf ignore null pointers
+  TTF_CloseFont(font_);
+  SDL_DestroyRenderer(renderer_);
+  SDL_DestroyWindow(window_);
   TTF_Quit();
   SDL_Quit();
 }
@@ -193,11 +225,9 @@ void GuiApp::run() {
   using clock = std::chrono::steady_clock;
   auto last = clock::now();
 
-  bool running = true;
-  while (running && rclcpp::ok()) {
-    InputState input = readInput(running);
+  while (rclcpp::ok()) {
+    const InputState input = readInput();
     if (input.quit) {
-      running = false;
       break;
     }
 
@@ -214,36 +244,6 @@ void GuiApp::run() {
   }
 }
 
-InputState GuiApp::readInput(bool &running) {
-  InputState state;
-  SDL_Event e;
-  while (SDL_PollEvent(&e)) {
-    if (e.type == SDL_QUIT) {
-      running = false;
-      state.quit = true;
-    } else if (e.type == SDL_KEYDOWN && e.key.repeat == 0) {
-      if (e.key.keysym.sym == SDLK_ESCAPE) {
-        running = false;
-        state.quit = true;
-      }
-      if (e.key.keysym.sym == SDLK_r) state.reset = true;
-      if (e.key.keysym.sym == SDLK_SPACE) state.full_stop = true;
-      if (e.key.keysym.sym == SDLK_0) state.center_steer = true;
-      if (e.key.keysym.sym == SDLK_q) state.toggle_reverse = true;
-      if (e.key.keysym.sym == SDLK_b) state.toggle_manual_override = true;
-    }
-  }
-
-  const Uint8 *keys = SDL_GetKeyboardState(nullptr);
-  state.throttle = keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP];
-  state.brake = keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN];
-  state.steer_left = keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT];
-  state.steer_right = keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT];
-  state.full_stop = state.full_stop || keys[SDL_SCANCODE_SPACE];
-
-  return state;
-}
-
 void GuiApp::renderFrame() {
   SDL_SetRenderDrawColor(renderer_, 15, 18, 22, 255);
   SDL_RenderClear(renderer_);
@@ -256,17 +256,13 @@ void GuiApp::renderFrame() {
   SDL_RenderPresent(renderer_);
 }
 
-std::string GuiApp::fmtNumber(double value, int precision) const {
-  char buffer[64];
-  std::snprintf(buffer, sizeof(buffer), "%.*f", precision, value);
-  return std::string(buffer);
-}
-
 void GuiApp::drawHeader() {
   const std::string title = "SUMO Manual Control";
   drawText(title, 20, 18, {230, 230, 230, 255}, big_font_);
-  drawText("W (Up): Throttle | S (Down): Brake | A (Left) / D (Right): Steer | B: Manual Override | Q: Reverse | Space: Full Stop | R: Reset | ESC: Quit",
-           20, 52, {180, 180, 180, 255}, font_);
+  drawText(
+      "W (Up): Throttle | S (Down): Brake | A (Left) / D (Right): Steer | B: Manual Override | Q: Reverse | Space: Full Stop | "
+      "R: Reset | ESC: Quit",
+      20, 52, {180, 180, 180, 255}, font_);
 }
 
 void GuiApp::drawSpeedBar() {
@@ -302,7 +298,7 @@ void GuiApp::drawSpeedBar() {
   SDL_RenderDrawRect(renderer_, &outline);
 
   const double kmh = speed * 3.6;
-  std::string label = "Speed: " + fmtNumber(speed, 1) + " m/s  (" + fmtNumber(kmh, 1) + " km/h)";
+  std::string label = "Speed: " + formatNumber(speed, 1) + " m/s  (" + formatNumber(kmh, 1) + " km/h)";
   drawText(label, bar_x, bar_y - 28, {220, 220, 220, 255}, font_);
 }
 
@@ -311,13 +307,15 @@ void GuiApp::drawSteeringGauge() {
   const int cy = 330;
   const int radius = 110;
 
-  const double angle_offset = - M_PI / 2.0;  // rotate 90° left
+  const double angle_offset = -M_PI / 2.0;  // rotate 90° left
 
   SDL_Color ring{80, 90, 105, 255};
   SDL_SetRenderDrawColor(renderer_, ring.r, ring.g, ring.b, ring.a);
+  const double ring_step = 0.01;
+  const int ring_steps = static_cast<int>(M_PI / 1.2 / ring_step);
   for (int r = radius - 2; r <= radius; ++r) {
-    for (double a = -M_PI / 1.2; a <= M_PI / 1.2; a += 0.01) {
-      const double ao = a + angle_offset;
+    for (int step = -ring_steps; step <= ring_steps; ++step) {
+      const double ao = step * ring_step + angle_offset;
       const int x = cx + static_cast<int>(std::cos(ao) * r);
       const int y = cy + static_cast<int>(std::sin(ao) * r);
       SDL_RenderDrawPoint(renderer_, x, y);
@@ -349,7 +347,7 @@ void GuiApp::drawSteeringGauge() {
   SDL_RenderFillRect(renderer_, &dot);
 
   const double deg = steer * 180.0 / M_PI;
-  std::string label = "Steering: " + fmtNumber(steer, 3) + " rad (" + fmtNumber(deg, 1) + " deg)";
+  std::string label = "Steering: " + formatNumber(steer, 3) + " rad (" + formatNumber(deg, 1) + " deg)";
   drawText(label, cx - 140, cy + radius + 14, {200, 200, 200, 255}, font_);
 }
 
@@ -357,37 +355,47 @@ void GuiApp::drawFooter() {
   std::vector<std::string> lines;
   lines.emplace_back(std::string("Manual override: ") + (node_->manual_control_override_enabled() ? "ON" : "off"));
   lines.emplace_back(std::string("Reverse: ") + (node_->reverse_mode() ? "ON" : "off"));
-  lines.emplace_back("Max speed: " + fmtNumber(node_->max_speed(), 1) + " m/s");
-  lines.emplace_back("Max steering: " + fmtNumber(node_->max_steering(), 2) + " rad");
+  lines.emplace_back("Max speed: " + formatNumber(node_->max_speed(), 1) + " m/s");
+  lines.emplace_back("Max steering: " + formatNumber(node_->max_steering(), 2) + " rad");
 
   int y = height_ - 120;
-  for (const auto &line : lines) {
+  for (const auto& line : lines) {
     drawText(line, 20, y, {200, 200, 200, 255}, font_);
     y += 24;
   }
 }
 
-void GuiApp::drawText(const std::string &text, int x, int y, SDL_Color color, TTF_Font *font) {
-  if (!font) return;
-  SdlSurface surface{TTF_RenderUTF8_Blended(font, text.c_str(), color)};
-  if (!surface.ptr) return;
-  SdlTexture texture{SDL_CreateTextureFromSurface(renderer_, surface.ptr)};
-  if (!texture.ptr) return;
+void GuiApp::drawText(const std::string& text, int x, int y, SDL_Color color, TTF_Font* font) {
+  const std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> surface{TTF_RenderUTF8_Blended(font, text.c_str(), color),
+                                                                         SDL_FreeSurface};
+  if (!surface) return;
+  const std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture{
+      SDL_CreateTextureFromSurface(renderer_, surface.get()), SDL_DestroyTexture};
+  if (!texture) return;
 
-  SDL_Rect dst{x, y, surface.ptr->w, surface.ptr->h};
-  SDL_RenderCopy(renderer_, texture.ptr, nullptr, &dst);
+  const SDL_Rect dst{x, y, surface->w, surface->h};
+  SDL_RenderCopy(renderer_, texture.get(), nullptr, &dst);
 }
 
-int main(int argc, char **argv) {
+/**
+ * @brief Starts the manual control node and its GUI
+ *
+ * @param argc command-line argument count
+ * @param argv command-line argument values
+ * @return process exit code
+ */
+int main(int argc, char** argv) {
   rclcpp::init(argc, argv);
+  int exit_code = EXIT_SUCCESS;
   try {
     auto node = std::make_shared<ManualControlGui>();
     GuiApp app(node, 900, 600);
     app.run();
-  } catch (const std::exception &e) {
-    std::fprintf(stderr, "Manual control failed: %s\n", e.what());
+  } catch (const std::exception& e) {
+    std::cerr << "Manual control failed: " << e.what() << std::endl;
+    exit_code = EXIT_FAILURE;
   }
 
   rclcpp::shutdown();
-  return 0;
+  return exit_code;
 }

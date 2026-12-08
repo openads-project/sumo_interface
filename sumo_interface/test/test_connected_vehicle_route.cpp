@@ -1,3 +1,6 @@
+// Copyright Institute for Automotive Engineering (ika), RWTH Aachen University
+// SPDX-License-Identifier: Apache-2.0
+
 #include <cmath>
 
 #include <gtest/gtest.h>
@@ -22,19 +25,25 @@ EdgeLanes straightEdge(int lanes) {
   return edge;
 }
 
-int laneChanges(const std::vector<LanePlanStep> &plan) {
+int laneChanges(const std::vector<LanePlanStep>& plan) {
   int changes = 0;
-  for (const auto &step : plan) changes += std::abs(step.exit - step.entry);
+  for (const auto& step : plan) changes += std::abs(step.exit - step.entry);
   return changes;
 }
 
 }  // namespace
 
+/**
+ * @brief The length of a polyline is the sum of its segment lengths, 0 for a single point.
+ */
 TEST(Polyline, Length) {
   EXPECT_NEAR(sumo_interface::polylineLength({{0.0, 0.0}, {3.0, 4.0}, {3.0, 10.0}}), 11.0, 1e-9);
   EXPECT_NEAR(sumo_interface::polylineLength({{1.0, 1.0}}), 0.0, 1e-9);
 }
 
+/**
+ * @brief Poses along a polyline follow its segments and are clamped to its ends.
+ */
 TEST(Polyline, PoseAlongSegmentsAndClampedAtEnds) {
   const std::vector<Point2D> polyline{{0.0, 0.0}, {10.0, 0.0}, {10.0, 10.0}};
 
@@ -58,6 +67,9 @@ TEST(Polyline, PoseAlongSegmentsAndClampedAtEnds) {
   EXPECT_NEAR(after.yaw, M_PI / 2, 1e-9);
 }
 
+/**
+ * @brief Zero-length segments do not determine the direction of a pose.
+ */
 TEST(Polyline, IgnoresZeroLengthSegmentsForDirection) {
   const std::vector<Point2D> polyline{{0.0, 0.0}, {0.0, 5.0}, {0.0, 5.0}};
   const Pose2D end = sumo_interface::poseOnPolyline(polyline, 5.0);
@@ -65,6 +77,9 @@ TEST(Polyline, IgnoresZeroLengthSegmentsForDirection) {
   EXPECT_NEAR(end.yaw, M_PI / 2, 1e-9);
 }
 
+/**
+ * @brief Poses from cumulative lengths take the segment at vertices and after zero-length segments.
+ */
 TEST(Polyline, CumulativeLengthsFindSegmentAtVerticesAndAfterZeroLengthSegments) {
   const std::vector<Point2D> polyline{{0.0, 0.0}, {0.0, 0.0}, {10.0, 0.0}, {10.0, 10.0}};
   const auto lengths = sumo_interface::cumulativeLengths(polyline);
@@ -91,10 +106,13 @@ TEST(Polyline, CumulativeLengthsFindSegmentAtVerticesAndAfterZeroLengthSegments)
   EXPECT_NEAR(before.yaw, 0.0, 1e-9);
 }
 
+/**
+ * @brief The planned lane stays the same on a straight road.
+ */
 TEST(PlanLanes, KeepsLaneOnStraightRoad) {
   const auto plan = sumo_interface::planLanes({straightEdge(2), straightEdge(2), straightEdge(2)}, 1);
   ASSERT_EQ(plan.size(), 3u);
-  for (const auto &step : plan) {
+  for (const auto& step : plan) {
     EXPECT_EQ(step.entry, 1);
     EXPECT_EQ(step.exit, 1);
   }
@@ -102,6 +120,9 @@ TEST(PlanLanes, KeepsLaneOnStraightRoad) {
   EXPECT_EQ(plan[2].target, -1);
 }
 
+/**
+ * @brief The planned lane changes away from a lane that ends.
+ */
 TEST(PlanLanes, ChangesLaneBeforeLaneDrop) {
   EdgeLanes two_lanes;
   two_lanes.lane_count = 2;
@@ -114,6 +135,9 @@ TEST(PlanLanes, ChangesLaneBeforeLaneDrop) {
   EXPECT_EQ(plan[1].entry, 0);
 }
 
+/**
+ * @brief The planned lane changes over several lanes to the only lane that turns into the next edge.
+ */
 TEST(PlanLanes, ChangesOverSeveralLanesToTurnLane) {
   EdgeLanes approach;
   approach.lane_count = 3;
@@ -124,6 +148,9 @@ TEST(PlanLanes, ChangesOverSeveralLanesToTurnLane) {
   EXPECT_EQ(laneChanges(plan), 2);
 }
 
+/**
+ * @brief Lane changes are planned on the edge where they are needed, not earlier.
+ */
 TEST(PlanLanes, DefersLaneChangeToEdgeWhereItIsNeeded) {
   EdgeLanes later;
   later.lane_count = 2;
@@ -136,6 +163,9 @@ TEST(PlanLanes, DefersLaneChangeToEdgeWhereItIsNeeded) {
   EXPECT_EQ(laneChanges(plan), 1);
 }
 
+/**
+ * @brief Of several targets of a lane, the one that avoids later lane changes is chosen.
+ */
 TEST(PlanLanes, PrefersTargetThatAvoidsLaneChanges) {
   EdgeLanes split;
   split.lane_count = 1;
@@ -154,6 +184,9 @@ TEST(PlanLanes, PrefersTargetThatAvoidsLaneChanges) {
   EXPECT_EQ(tie[0].target_link, 0);
 }
 
+/**
+ * @brief The plan is empty if the route cannot be followed or the entry lane is invalid.
+ */
 TEST(PlanLanes, EmptyIfRouteCannotBeFollowedOrEntryInvalid) {
   EdgeLanes dead_end;
   dead_end.lane_count = 2;
@@ -163,6 +196,9 @@ TEST(PlanLanes, EmptyIfRouteCannotBeFollowedOrEntryInvalid) {
   EXPECT_TRUE(sumo_interface::planLanes({}, 0).empty());
 }
 
+/**
+ * @brief SUMO link states map to traffic light, right-of-way, yield and stop regulatory elements.
+ */
 TEST(LinkState, MapsToRegulatoryElements) {
   const auto green = sumo_interface::regulationOfLinkState('G');
   ASSERT_TRUE(green);
@@ -186,6 +222,9 @@ TEST(LinkState, MapsToRegulatoryElements) {
   EXPECT_FALSE(sumo_interface::regulationOfLinkState('\0'));
 }
 
+/**
+ * @brief SUMO link directions map to the suggested turn signals.
+ */
 TEST(LinkDirection, MapsToTurnSignal) {
   EXPECT_EQ(sumo_interface::turnSignalOfLinkDirection("l"), LaneElement::SUGGESTED_TURN_SIGNAL_LEFT);
   EXPECT_EQ(sumo_interface::turnSignalOfLinkDirection("t"), LaneElement::SUGGESTED_TURN_SIGNAL_LEFT);
@@ -193,6 +232,9 @@ TEST(LinkDirection, MapsToTurnSignal) {
   EXPECT_EQ(sumo_interface::turnSignalOfLinkDirection("s"), LaneElement::SUGGESTED_TURN_SIGNAL_NONE);
 }
 
+/**
+ * @brief The lane boundary type follows the lane change permissions in both directions.
+ */
 TEST(LaneBoundary, TypeFromCrossingPermissions) {
   EXPECT_EQ(sumo_interface::laneBoundaryType(true, true), LaneBoundary::TYPE_CROSSING_ALLOWED);
   EXPECT_EQ(sumo_interface::laneBoundaryType(true, false), LaneBoundary::TYPE_CROSSING_ALLOWED_FROM_LEFT);

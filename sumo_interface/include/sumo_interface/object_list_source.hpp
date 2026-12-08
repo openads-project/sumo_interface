@@ -1,3 +1,6 @@
+// Copyright Institute for Automotive Engineering (ika), RWTH Aachen University
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once
 
 #include <cstdint>
@@ -40,12 +43,12 @@ struct Point2D {
 /**
  * @brief Expresses a pose given in sumo_map in a frame with the given pose in sumo_map
  */
-Pose2D toFrame(const Pose2D &frame, const Pose2D &pose);
+Pose2D toFrame(const Pose2D& frame, const Pose2D& pose);
 
 /**
  * @brief Expresses a point given in a frame with the given pose in sumo_map in sumo_map, inverse of toFrame
  */
-Point2D fromFrame(const Pose2D &frame, const Point2D &point);
+Point2D fromFrame(const Pose2D& frame, const Point2D& point);
 
 /**
  * @brief Configured pose of an object list source, with its position either in WGS84 or in sumo_map
@@ -105,17 +108,17 @@ struct ObjectListSource {
   // Configuration
   std::string name;  ///< also the TF frame, the topic namespace and, for connected vehicles, the SUMO vehicle ID
   Type type = Type::RSU;
-  SourcePose configured_pose;   ///< pose of a roadside unit or spawn pose of a connected vehicle
-  utils::EgoSpawnPose pose;     ///< configured_pose in SUMO coordinates, resolved once SUMO runs
-  std::string vehicle_type;     ///< SUMO vehicle type of a connected vehicle
-  uint32_t etsi_station_id = 0; ///< ETSI ITS station ID, for connected vehicles also their ID in perception_msgs
+  SourcePose configured_pose;    ///< pose of a roadside unit or spawn pose of a connected vehicle
+  utils::EgoSpawnPose pose;      ///< configured_pose in SUMO coordinates, resolved once SUMO runs
+  std::string vehicle_type;      ///< SUMO vehicle type of a connected vehicle
+  uint32_t etsi_station_id = 0;  ///< ETSI ITS station ID, for connected vehicles also their ID in perception_msgs
   PerceptionRegion perception_region;
 
   // Outputs, configured per source or else by the parameter of the same name for all sources
-  bool enable_etsi_its_messages = true;      ///< ~/<name>/cpm, and ~/<name>/cam of a connected vehicle
-  bool publish_perception_regions = false;   ///< ~/<name>/perception_region
-  bool visualize = true;                     ///< draw the source and its perception region in the SUMO GUI
-  bool publish_route = false;                ///< ~/<name>/route of a connected vehicle
+  bool enable_etsi_its_messages = true;     ///< ~/<name>/cpm, and ~/<name>/cam of a connected vehicle
+  bool publish_perception_regions = false;  ///< ~/<name>/perception_region
+  bool visualize = true;                    ///< draw the source and its perception region in the SUMO GUI
+  bool publish_route = false;               ///< ~/<name>/route of a connected vehicle
 
   // Pose of the source frame in sumo_map; roadside units are always available, connected vehicles while in the network
   bool available = false;
@@ -132,22 +135,22 @@ struct ObjectListSource {
   // Publishers
   rclcpp::Publisher<perception_msgs::msg::ObjectList>::SharedPtr object_list_pub;
   rclcpp::Publisher<etsi_its_cpm_ts_msgs::msg::CollectivePerceptionMessage>::SharedPtr cpm_pub;
-  rclcpp::Publisher<etsi_its_cam_msgs::msg::CAM>::SharedPtr cam_pub;  ///< connected vehicles only
-  rclcpp::Publisher<perception_msgs::msg::EgoData>::SharedPtr ego_data_pub;  ///< connected vehicles only
+  rclcpp::Publisher<etsi_its_cam_msgs::msg::CAM>::SharedPtr cam_pub;                       ///< connected vehicles only
+  rclcpp::Publisher<perception_msgs::msg::EgoData>::SharedPtr ego_data_pub;                ///< connected vehicles only
   rclcpp::Publisher<geometry_msgs::msg::PolygonStamped>::SharedPtr perception_region_pub;  ///< if enabled
-  rclcpp::Publisher<route_planning_msgs::msg::Route>::SharedPtr route_pub;  ///< connected vehicles only
+  rclcpp::Publisher<route_planning_msgs::msg::Route>::SharedPtr route_pub;                 ///< connected vehicles only
 };
 
 /**
  * @brief Whether a source name can be used as TF frame, topic namespace and SUMO vehicle ID
  */
-bool isValidSourceName(const std::string &name);
+bool isValidSourceName(const std::string& name);
 
 /**
  * @brief Default ETSI ITS station ID of a station: the lower 32 bit of the hash of its name, i.e. of the object ID of a
  *        SUMO vehicle with that ID
  */
-uint32_t defaultEtsiStationId(const std::string &name);
+uint32_t defaultEtsiStationId(const std::string& name);
 
 /**
  * @brief Checks that a configured ETSI ITS station ID lies within the range of the standard
@@ -161,7 +164,7 @@ uint32_t toEtsiStationId(int64_t value);
  *
  * @return whether the vehicle was added; it enters the network once SUMO can insert it
  */
-bool spawnConnectedVehicle(const ObjectListSource &source, const rclcpp::Logger &logger);
+bool spawnConnectedVehicle(const ObjectListSource& source, const rclcpp::Logger& logger);
 
 /**
  * @brief Largest set of nodes of a directed graph that all reach each other (largest strongly connected component)
@@ -172,15 +175,14 @@ bool spawnConnectedVehicle(const ObjectListSource &source, const rclcpp::Logger 
  * @param successors successors of each node; successors that are no key of the map are ignored
  * @return the nodes of the component in ascending order; one of them if several are equally large, empty if the graph is
  */
-std::vector<std::string> largestStronglyConnectedComponent(
-  const std::map<std::string, std::vector<std::string>> &successors);
+std::vector<std::string> largestStronglyConnectedComponent(const std::map<std::string, std::vector<std::string>>& successors);
 
 /**
  * @brief The SUMO network as directed graph for a vehicle class, as input for largestStronglyConnectedComponent
  *
  * @return the non-internal edges with a lane that allows the class, each with the edges the class can drive to next
  */
-std::map<std::string, std::vector<std::string>> edgeSuccessors(const std::string &vehicle_class);
+std::map<std::string, std::vector<std::string>> edgeSuccessors(const std::string& vehicle_class);
 
 /**
  * @brief Extends the route of a connected vehicle by routes to random destinations while it is shorter than required
@@ -193,7 +195,9 @@ std::map<std::string, std::vector<std::string>> edgeSuccessors(const std::string
  * @param min_length_ahead length of the route ahead of the vehicle that is required in m
  * @return false if the route needed an extension but no reachable destination was found
  */
-bool extendConnectedVehicleRoute(const std::string &vehicle_id, const std::vector<std::string> &edges, std::mt19937 &rng,
+bool extendConnectedVehicleRoute(const std::string& vehicle_id,
+                                 const std::vector<std::string>& edges,
+                                 std::mt19937& rng,
                                  double min_length_ahead);
 
 /**
@@ -203,7 +207,7 @@ bool extendConnectedVehicleRoute(const std::string &vehicle_id, const std::vecto
  * @param color RGBA color of the marker and the arrow; the perception region is drawn translucently in this color
  * @throws libsumo::TraCIException if a shape cannot be added, e.g. because its ID is already taken
  */
-void drawRoadsideUnit(const ObjectListSource &source, const std::vector<int64_t> &color);
+void drawRoadsideUnit(const ObjectListSource& source, const std::vector<int64_t>& color);
 
 /**
  * @brief Shows the perception region of a connected vehicle in the SUMO GUI, which SUMO moves along with the vehicle
@@ -212,13 +216,12 @@ void drawRoadsideUnit(const ObjectListSource &source, const std::vector<int64_t>
  * @param color RGBA color in which the perception region is drawn translucently
  * @throws libsumo::TraCIException if the polygons cannot be added or attached to the vehicle
  */
-void drawConnectedVehicleRegion(const ObjectListSource &source, const Pose2D &vehicle_pose,
-                                const std::vector<int64_t> &color);
+void drawConnectedVehicleRegion(const ObjectListSource& source, const Pose2D& vehicle_pose, const std::vector<int64_t>& color);
 
 /**
  * @brief Removes the perception region of a connected vehicle from the SUMO GUI, unless SUMO already removed it along
  *        with the vehicle
  */
-void removeConnectedVehicleRegion(const ObjectListSource &source);
+void removeConnectedVehicleRegion(const ObjectListSource& source);
 
 }  // namespace sumo_interface

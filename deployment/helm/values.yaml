@@ -1,0 +1,61 @@
+openadservice:
+  name: sumo-interface
+  image: ghcr.io/openads-project/sumo_interface:v2.0.0
+  env:
+    # --- name ------
+    NAMESPACE: /
+    NAME: sumo_interface
+    # --- inputs ----
+    CONTROLS_AUTOMATED_TOPIC: ~/ego_vehicle/controls_automated
+    CONTROLS_MANUAL_TOPIC: ~/ego_vehicle/controls_manual
+    MANUAL_CONTROL_OVERRIDE_TOPIC: ~/ego_vehicle/manual_control_override
+    # --- outputs ---
+    CLOCK_TOPIC: /clock
+    GLOBAL_OBJECT_LIST_TOPIC: ~/global_object_list
+    TARGET_FRAME_FOV_OBJECT_LIST_TOPIC: ~/target_frame_fov_object_list
+    MAP_INFO_TOPIC: ~/map_info
+    OBJECT_LIST_TOPIC: ~/ego_vehicle/object_list
+    EGO_DATA_TOPIC: ~/ego_vehicle/ego_data
+    GNSS_TOPIC: ~/ego_vehicle/gnss
+    CPM_TOPIC: ~/ego_vehicle/cpm
+    CAM_TOPIC: ~/ego_vehicle/cam
+    # --- other -----
+    LOG_LEVEL: info
+    USE_SIM_TIME: true
+    PARAMS: /docker-ros/ws/install/sumo_interface/share/sumo_interface/config/params.yml
+    MAP: campus
+    EGO_SPAWN_POSE: 50.787510,6.045938,90.0,wgs84
+    ENABLE_TRACI_SERVER: false
+    MANUAL_CONTROL_ENABLED: false
+    MANUAL_CONTROL_NAME: manual_control
+    MANUAL_CONTROL_PARAMS: 
+  args:
+  - /bin/bash
+  - -ic
+  - |
+    ros2 launch sumo_interface sumo_interface_launch.py \
+      namespace:=${NAMESPACE} \
+      name:=${NAME} \
+      log_level:=${LOG_LEVEL} \
+      use_sim_time:=${USE_SIM_TIME} \
+      params:=${PARAMS} \
+      map:=${MAP} \
+      ego_spawn_pose:=${EGO_SPAWN_POSE} \
+      enable_traci_server:=${ENABLE_TRACI_SERVER} \
+      manual_control_enabled:=${MANUAL_CONTROL_ENABLED} \
+      manual_control_name:=${MANUAL_CONTROL_NAME} \
+      ${MANUAL_CONTROL_PARAMS:+manual_control_params:=${MANUAL_CONTROL_PARAMS}} \
+      clock_topic:=${CLOCK_TOPIC} \
+      global_object_list_topic:=${GLOBAL_OBJECT_LIST_TOPIC} \
+      target_frame_fov_object_list_topic:=${TARGET_FRAME_FOV_OBJECT_LIST_TOPIC} \
+      map_info_topic:=${MAP_INFO_TOPIC} \
+      object_list_topic:=${OBJECT_LIST_TOPIC} \
+      ego_data_topic:=${EGO_DATA_TOPIC} \
+      gnss_topic:=${GNSS_TOPIC} \
+      cpm_topic:=${CPM_TOPIC} \
+      cam_topic:=${CAM_TOPIC} \
+      controls_automated_topic:=${CONTROLS_AUTOMATED_TOPIC} \
+      controls_manual_topic:=${CONTROLS_MANUAL_TOPIC} \
+      manual_control_override_topic:=${MANUAL_CONTROL_OVERRIDE_TOPIC}
+  rosParamFileMountPath: /docker-ros/ws/install/sumo_interface/share/sumo_interface/config/params.yml
+  rosParamFileData: null
