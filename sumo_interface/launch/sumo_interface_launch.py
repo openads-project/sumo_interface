@@ -73,6 +73,11 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument("use_sim_time", default_value="true", description="use simulation clock"),
         DeclareLaunchArgument("map", default_value="campus", description="SUMO map name (e.g. 'campus')"),
+        DeclareLaunchArgument(
+            "map_directory",
+            default_value=os.path.join(get_package_share_directory("sumo_interface"), "maps"),
+            description="directory of the SUMO configs <map>.sumocfg",
+        ),
         DeclareLaunchArgument("ego_spawn_pose", default_value="50.787510,6.045938,90.0,wgs84", description="ego spawn pose"),
         DeclareLaunchArgument(
             "enable_traci_server", default_value="false", description="true when TraCI clients connect to SUMO"
@@ -128,6 +133,7 @@ def generate_launch_description():
             *args,
             SetParameter("use_sim_time", LaunchConfiguration("use_sim_time")),
             SetParameter("map", LaunchConfiguration("map")),
+            SetParameter("map_directory", LaunchConfiguration("map_directory")),
             SetParameter("ego_spawn_pose", LaunchConfiguration("ego_spawn_pose")),
             *nodes,
         ]

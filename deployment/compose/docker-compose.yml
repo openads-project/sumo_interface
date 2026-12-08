@@ -25,6 +25,7 @@ services:
       USE_SIM_TIME: ${USE_SIM_TIME:-true}
       PARAMS: /docker-ros/ws/install/sumo_interface/share/sumo_interface/config/params.yml
       MAP: campus
+      MAP_DIRECTORY: ""
       EGO_SPAWN_POSE: 50.787510,6.045938,90.0,wgs84
       ENABLE_TRACI_SERVER: false
       MANUAL_CONTROL_ENABLED: false
@@ -41,6 +42,7 @@ services:
           use_sim_time:=$${USE_SIM_TIME} \
           params:=$${PARAMS} \
           map:=$${MAP} \
+          $${MAP_DIRECTORY:+map_directory:=$${MAP_DIRECTORY}} \
           ego_spawn_pose:=$${EGO_SPAWN_POSE} \
           enable_traci_server:=$${ENABLE_TRACI_SERVER} \
           manual_control_enabled:=$${MANUAL_CONTROL_ENABLED} \

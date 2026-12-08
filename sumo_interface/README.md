@@ -160,7 +160,8 @@ flowchart LR
 | `start_on_launch` | `bool` | `true` | Start SUMO immediately when GUI is used (adds `--start`) |
 | `realtime_factor` | `float` | `1.0` | Factor to speed up or slow down simulation time; not applied while external TraCI clients are connected |
 | `sim_step` | `float` | `0.1` | Step size for the SUMO simulation |
-| `map` | `string` | `"campus"` | SUMO map name |
+| `map` | `string` | `"campus"` | SUMO map name, loads `<map_directory>/<map>.sumocfg` |
+| `map_directory` | `string` | `""` | Directory of the SUMO configs `<map>.sumocfg`; if empty, the demo maps installed with the package in `share/sumo_interface/maps` |
 | `objects_frequency` | `float` | `1.0` | Publish frequency for the object list |
 | `sumo_time_to_teleport` | `float` | `-1.0` | SUMO time-to-teleport in seconds (-1 disables jam teleportation) |
 | `sumo_max_num_vehicles` | `int` | `100` | Maximum number of vehicles in the network at the same time (SUMO `--max-num-vehicles`): while it is reached, SUMO delays inserting vehicles from the route files. The ego vehicle and the connected vehicles count towards it, but are inserted anyway, so the background traffic is limited to `sumo_max_num_vehicles` minus their number |
@@ -251,6 +252,7 @@ flowchart LR
 | `log_level` | `"info"` | ROS logging level (debug, info, warn, error, fatal) |
 | `use_sim_time` | `"true"` | use simulation clock |
 | `map` | `"campus"` | SUMO map name |
+| `map_directory` | `os.path.join(get_package_share_directory("sumo_interface"), "maps")` | directory of the SUMO configs <map>.sumocfg |
 | `ego_spawn_pose` | `"50.787510,6.045938,90.0,wgs84"` | ego spawn pose |
 | `enable_traci_server` | `"false"` | `true` enables the TraCI server for external clients, see [TraCI Clients](#traci-clients) |
 | `manual_control_enabled` | `"false"` | enable SUMO manual control GUI |

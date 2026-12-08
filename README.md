@@ -46,31 +46,36 @@ The [sumo_interface](sumo_interface/README.md) package runs the microscopic traf
 
 ### Use Other SUMO Scenarios
 
-The image contains SUMO scenarios in `/sumo-config`; the parameter `map` selects `/sumo-config/<map>.sumocfg`. To use your own scenario, create a network, routes and a SUMO config as follows and mount them into `/sumo-config`.
+The package contains the demo map `campus` in [sumo_interface/maps](sumo_interface/maps), which is installed with it. The parameter `map` selects the SUMO config `<map_directory>/<map>.sumocfg`; an empty `map_directory` selects the demo maps. To use your own map, create a network, routes and a SUMO config as follows, in a directory such as `my-maps`.
 
 1. Generate a SUMO network from OpenStreetMap.
     1. Download an OSM file, e.g. from [openstreetmap.org](https://www.openstreetmap.org/export#map=16/50.78414/6.05357).
     1. Convert it with `netconvert`, which is installed in the image.
         ```bash
-        netconvert --osm input.osm -o output.net.xml --proj.utm
+        netconvert --osm input.osm -o my_map.net.xml --proj.utm
         ```
     1. Open the network in `sumo-gui` (*File / Open Network*) and optionally edit it in `netedit` (*Edit / Open network in netedit*): fix junctions in the connection mode and check the right of way in the prohibition mode. Save the edited network in `netedit`.
 1. Generate random routes for the network with `randomTrips.py`, which is installed in the image.
     ```bash
-    python3 /usr/share/sumo/tools/randomTrips.py -n input.net.xml -r output.rou.xml
+    python3 /usr/share/sumo/tools/randomTrips.py -n my_map.net.xml -r my_map.rou.xml
     ```
-1. Create a SUMO config, e.g. `sumo.sumocfg`.
+1. Create the SUMO config `my_map.sumocfg`.
     ```xml
     <configuration>
         <input>
-            <net-file value="network.net.xml"/>
-            <route-files value="random-routes.rou.xml"/>
+            <net-file value="my_map.net.xml"/>
+            <route-files value="my_map.rou.xml"/>
         </input>
         <time>
             <begin value="0"/>
             <end value="3600"/>
         </time>
     </configuration>
+    ```
+1. Mount the directory into the container and launch the nodes on your map, with an ego spawn pose on it (`<x>,<y>,<yaw>` in the SUMO network or `<lat>,<lon>,<yaw>,wgs84`).
+    ```bash
+    docker run --rm -it -e DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix -v ./my-maps:/data/sumo-maps ghcr.io/openads-project/sumo_interface:latest bash
+    ros2 launch sumo_interface sumo_interface_launch.py map_directory:=/data/sumo-maps map:=my_map ego_spawn_pose:=<x>,<y>,<yaw>
     ```
 
 ## 💻 Development
@@ -125,6 +130,8 @@ Package and node interfaces are documented in the respective package READMEs lis
 ## ⚖️ Licensing
 
 The source code in this repository is licensed under Apache-2.0, see [LICENSE](LICENSE). Container images provided by this repository may contain third-party software shipped with their own license terms.
+
+The SUMO demo map `campus` in [sumo_interface/maps](sumo_interface/maps) is derived from OpenStreetMap data, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), and licensed under the [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 
 ## 🙏 Acknowledgements
 

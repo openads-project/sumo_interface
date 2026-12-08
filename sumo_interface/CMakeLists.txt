@@ -10,6 +10,7 @@ endif()
 set(CMAKE_MODULE_PATH "${CMAKE_MODULE_PATH};/usr/share/cmake/geographiclib")
 
 find_package(ament_cmake REQUIRED)
+find_package(ament_index_cpp REQUIRED)
 find_package(GeographicLib REQUIRED)
 find_package(perception_msgs REQUIRED)
 find_package(perception_msgs_utils REQUIRED)
@@ -57,6 +58,7 @@ target_include_directories(sumo_manual_control PUBLIC
 
 ament_target_dependencies(${TARGET_NAME}
   ackermann_msgs
+  ament_index_cpp
   etsi_its_cam_msgs
   etsi_its_cpm_ts_msgs
   etsi_its_msgs_utils
@@ -111,6 +113,10 @@ install(DIRECTORY launch
 install(DIRECTORY config
   DESTINATION share/${PROJECT_NAME}
   OPTIONAL
+)
+
+install(DIRECTORY maps
+  DESTINATION share/${PROJECT_NAME}
 )
 
 if(BUILD_TESTING)

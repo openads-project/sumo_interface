@@ -3,6 +3,7 @@
 
 #include <sumo_interface/sumo_interface.hpp>
 
+#include <ament_index_cpp/get_package_share_directory.hpp>
 #include <array>
 #include <etsi_its_msgs_utils/cpm_ts_access.hpp>
 #include <thread>
@@ -226,7 +227,12 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
       "realtime_factor", rt_factor_,
       "Factor to speed up or slow down simulation time; not applied while external TraCI clients are connected", false);
   this->declareAndLoadParameter("sim_step", sim_step_, "Step size for the SUMO simulation", false);
-  this->declareAndLoadParameter("map", map_, "SUMO map name", false);
+  this->declareAndLoadParameter("map", map_, "SUMO map name, loads `<map_directory>/<map>.sumocfg`", false);
+  this->declareAndLoadParameter(
+      "map_directory", map_directory_,
+      "Directory of the SUMO configs `<map>.sumocfg`; if empty, the demo maps installed with the package in "
+      "`share/sumo_interface/maps`",
+      false);
   this->declareAndLoadParameter("objects_frequency", obj_freq_, "Publish frequency for the object list", false);
   this->declareAndLoadParameter("sumo_time_to_teleport", sumo_time_to_teleport_,
                                 "SUMO time-to-teleport in seconds (-1 disables jam teleportation)", false);
@@ -469,12 +475,21 @@ void SumoInterface::setup() {
     exit(EXIT_FAILURE);
   }
 
+  const std::string map_directory =
+      map_directory_.empty() ? ament_index_cpp::get_package_share_directory("sumo_interface") + "/maps" : map_directory_;
+  const std::string sumo_config_file = map_directory + "/" + map_ + ".sumocfg";
+  if (!std::filesystem::is_regular_file(sumo_config_file)) {
+    RCLCPP_FATAL(get_logger(), "SUMO config '%s' not found, check the parameters map and map_directory",
+                 sumo_config_file.c_str());
+    exit(EXIT_FAILURE);
+  }
+
   // Initialize SUMO
-  RCLCPP_INFO(this->get_logger(), "SUMO interface node started");
+  RCLCPP_INFO(this->get_logger(), "SUMO interface node started with SUMO config '%s'", sumo_config_file.c_str());
   const std::string sumo_command = headless_mode_ ? "sumo" : "sumo-gui";
 
   std::vector<std::string> cmd = {
-      sumo_command, "-c", "/sumo-config/" + map_ + ".sumocfg", "--no-step-log", "--step-length", std::to_string(sim_step_)};
+      sumo_command, "-c", sumo_config_file, "--no-step-log", "--step-length", std::to_string(sim_step_)};
   cmd.emplace_back("--time-to-teleport");
   cmd.emplace_back(std::to_string(sumo_time_to_teleport_));
   cmd.emplace_back("--max-num-vehicles");
@@ -569,7 +584,7 @@ void SumoInterface::setup() {
   // Timer for repeatedly invoking a callback
   startSimTimer();
 
-  if (!utils::loadSumoMapOrigin("/sumo-config/" + map_ + ".sumocfg", sumo_map_origin_, this->get_logger())) {
+  if (!utils::loadSumoMapOrigin(sumo_config_file, sumo_map_origin_, this->get_logger())) {
     RCLCPP_WARN(this->get_logger(), "Falling back to SUMO (0,0) for sumo_map origin");
   }
 

@@ -15,6 +15,7 @@
 
     # Simulation map configuration
     map: campus
+    map_directory: ""  # directory of the SUMO configs <map>.sumocfg; empty for the demo maps installed with the package
 
     # ROS Interface settings
     objects_frequency: 10.0

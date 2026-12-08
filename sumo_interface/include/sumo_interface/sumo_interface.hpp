@@ -351,6 +351,7 @@ class SumoInterface : public rclcpp::Node {
   double rt_factor_ = 1.0;
   double obj_freq_ = 1.0;
   std::string map_ = "campus";
+  std::string map_directory_ = "";       // NOLINT(readability-redundant-string-init): README default
   double sumo_time_to_teleport_ = -1.0;  // -1 disables SUMO jam teleportation
   int sumo_max_num_vehicles_ = 100;      // maximum number of vehicles simultaneously loaded by SUMO
   double sumo_rerouting_period_ = 0.0;   // 0 = reroute at departure only; >0 = period in seconds
