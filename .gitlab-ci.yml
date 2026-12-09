@@ -4,7 +4,7 @@ include:
 variables:
   PLATFORM: amd64
   TARGET: dev,run
-  BASE_IMAGE: rwthika/ros2:jazzy
+  BASE_IMAGE: rwthika/ros2:jazzy-ros-base-v26.11b
   RMW_IMPLEMENTATION: rmw_zenoh_cpp
   COMMAND: ros2 launch sumo_interface sumo_interface_launch.py
   ENABLE_BUILD_REQUIRED_PACKAGES_ONLY: 'true'
