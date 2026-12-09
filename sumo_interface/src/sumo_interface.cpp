@@ -254,7 +254,7 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
   this->declareAndLoadParameter("enable_traci_server", enable_traci_server_,
                                 "Enable the TraCI server for external clients that connect to SUMO, e.g. "
                                 "[simulation_time_controller](https://github.com/openads-project/simulation_time_controller), "
-                                "see also [TraCI Clients](#traci-clients)",
+                                "see also [TraCI Clients](../docs/IMPLEMENTATION.md#traci-clients)",
                                 false);
   this->declareAndLoadParameter("traci_server_port", traci_server_port_, "Listening port for external TraCI clients", false);
   this->declareAndLoadParameter("traci_server_num_clients", traci_server_num_clients_,
@@ -298,23 +298,26 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
   this->declareAndLoadParameter(
       "enable_etsi_its_messages", enable_etsi_its_messages_,
       "Publish object lists as ETSI ITS CPMs and ego data as ETSI ITS CAM (requires Unix time, see `start_unix_time_stamp`); for "
-      "the object list sources the default, see [per-source outputs](#object-list-sources)",
+      "the object list sources the default, see [per-source outputs](../docs/IMPLEMENTATION.md#object-list-sources)",
       false);
 
   // Roadside units and connected vehicles publishing object lists
   this->declareAndLoadParameter("visualize_object_list_sources", visualize_object_list_sources_,
                                 "Draw the roadside units and the perception regions of the [object list "
-                                "sources](#object-list-sources) in the SUMO GUI; default of each source",
+                                "sources](../docs/IMPLEMENTATION.md#object-list-sources) in the SUMO GUI; default of each source",
                                 false);
-  this->declareAndLoadParameter("publish_perception_regions", publish_perception_regions_,
-                                "Publish the perception region of the [object list sources](#object-list-sources) on "
-                                "`~/<source>/perception_region`; default of each source",
-                                false);
+  this->declareAndLoadParameter(
+      "publish_perception_regions", publish_perception_regions_,
+      "Publish the perception region of the [object list sources](../docs/IMPLEMENTATION.md#object-list-sources) on "
+      "`~/<source>/perception_region`; default of each source",
+      false);
 
   // Routes of the connected vehicles
   this->declareAndLoadParameter(
       "connected_vehicle_routes.enabled", enable_connected_vehicle_routes_,
-      "Publish the [routes of the connected vehicles](#connected-vehicle-routes); default of each connected vehicle", false);
+      "Publish the [routes of the connected vehicles](../docs/IMPLEMENTATION.md#connected-vehicle-routes); default of each "
+      "connected vehicle",
+      false);
   const RouteConfig default_route_config;
   this->declareAndLoadParameter(
       "connected_vehicle_routes.frequency", connected_vehicle_route_frequency_,
@@ -1232,10 +1235,11 @@ void SumoInterface::publishCam(const perception_msgs::msg::EgoData& ego_data,
 }
 
 void SumoInterface::loadObjectListSources() {
-  this->declareAndLoadParameter("object_list_sources", object_list_source_names_,
-                                "Names of the [object list sources](#object-list-sources); each is configured under "
-                                "`object_list_source_params.<name>`",
-                                false);
+  this->declareAndLoadParameter(
+      "object_list_sources", object_list_source_names_,
+      "Names of the [object list sources](../docs/IMPLEMENTATION.md#object-list-sources); each is configured under "
+      "`object_list_source_params.<name>`",
+      false);
   for (const auto& name : object_list_source_names_) {
     try {
       object_list_sources_.push_back(loadObjectListSource(name));

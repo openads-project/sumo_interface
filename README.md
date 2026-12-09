@@ -44,39 +44,13 @@ The [sumo_interface](sumo_interface/README.md) package runs the microscopic traf
     xhost -local: # revoke GUI forwarding permissions
     ```
 
-### Use Other SUMO Scenarios
+### Further Usage
 
-The package contains the demo map `campus` in [sumo_interface/maps](sumo_interface/maps), which is installed with it. The parameter `map` selects the SUMO config `<map_directory>/<map>.sumocfg`; an empty `map_directory` selects the demo maps. To use your own map, create a network, routes and a SUMO config as follows, in a directory such as `my-maps`.
-
-1. Generate a SUMO network from OpenStreetMap.
-    1. Download an OSM file, e.g. from [openstreetmap.org](https://www.openstreetmap.org/export#map=16/50.78414/6.05357).
-    1. Convert it with `netconvert`, which is installed in the image.
-        ```bash
-        netconvert --osm input.osm -o my_map.net.xml --proj.utm
-        ```
-    1. Open the network in `sumo-gui` (*File / Open Network*) and optionally edit it in `netedit` (*Edit / Open network in netedit*): fix junctions in the connection mode and check the right of way in the prohibition mode. Save the edited network in `netedit`.
-1. Generate random routes for the network with `randomTrips.py`, which is installed in the image.
-    ```bash
-    python3 /usr/share/sumo/tools/randomTrips.py -n my_map.net.xml -r my_map.rou.xml
-    ```
-1. Create the SUMO config `my_map.sumocfg`.
-    ```xml
-    <configuration>
-        <input>
-            <net-file value="my_map.net.xml"/>
-            <route-files value="my_map.rou.xml"/>
-        </input>
-        <time>
-            <begin value="0"/>
-            <end value="3600"/>
-        </time>
-    </configuration>
-    ```
-1. Mount the directory into the container and launch the nodes on your map, with an ego spawn pose on it (`<x>,<y>,<yaw>` in the SUMO network or `<lat>,<lon>,<yaw>,wgs84`).
-    ```bash
-    docker run --rm -it -e DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix -v ./my-maps:/data/sumo-maps ghcr.io/openads-project/sumo_interface:latest bash
-    ros2 launch sumo_interface sumo_interface_launch.py map_directory:=/data/sumo-maps map:=my_map ego_spawn_pose:=<x>,<y>,<yaw>
-    ```
+- [Use Other SUMO Scenarios](docs/IMPLEMENTATION.md#use-other-sumo-scenarios): run the nodes on your own SUMO map instead of the demo map `campus`
+- [Object List Sources](docs/IMPLEMENTATION.md#object-list-sources): roadside units and connected vehicles that publish the SUMO vehicles they perceive
+- [Vehicle and Station IDs](docs/IMPLEMENTATION.md#vehicle-and-station-ids): ETSI ITS station IDs and object IDs in ROS and ETSI ITS messages
+- [Connected Vehicle Routes](docs/IMPLEMENTATION.md#connected-vehicle-routes): planned routes published by the connected vehicles
+- [TraCI Clients](docs/IMPLEMENTATION.md#traci-clients): connect further TraCI clients to SUMO
 
 ## 💻 Development
 
