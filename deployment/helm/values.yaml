@@ -1,6 +1,6 @@
 openadservice:
   name: sumo-interface
-  image: ghcr.io/openads-project/sumo_interface:v2.0.0
+  image: ghcr.io/openads-project/sumo_interface:v2.1.0
   env:
     # --- name ------
     NAMESPACE: /
