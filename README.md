@@ -140,7 +140,7 @@ Development and maintenance of this repository are supported by the following pr
 | Project | Funding Institution | Grant Number |
 | --- | --- | --- |
 | [iEXODDUS](https://iexoddus-project.eu/) | 🇪🇺 European Union | 101146091 |
-| MILA| TODO| TODO |
+| MILA.mobility | 🇩🇪 Federal Ministry for Research, Technology and Space (BMFTR) | 01ME2625MI |
 | [AIGGREGATE](https://aiggregate.eu/) | 🇪🇺 European Union | 101202457 |
 
 <p>
