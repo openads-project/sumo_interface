@@ -105,7 +105,15 @@ def generate_launch_description():
             executable="sumo_interface",
             namespace=LaunchConfiguration("namespace"),
             name=LaunchConfiguration("name"),
-            parameters=[LaunchConfiguration("params"), {"enable_traci_server": LaunchConfiguration("enable_traci_server")}],
+            parameters=[
+                LaunchConfiguration("params"),
+                {  # launch arguments override the parameter file
+                    "map": LaunchConfiguration("map"),
+                    "map_directory": LaunchConfiguration("map_directory"),
+                    "ego_spawn_pose": LaunchConfiguration("ego_spawn_pose"),
+                    "enable_traci_server": LaunchConfiguration("enable_traci_server"),
+                },
+            ],
             arguments=["--ros-args", "--log-level", LaunchConfiguration("log_level")],
             remappings=[(la.default_value[0].text, LaunchConfiguration(la.name)) for la in remappable_topics],
             output="screen",
@@ -132,9 +140,6 @@ def generate_launch_description():
         [
             *args,
             SetParameter("use_sim_time", LaunchConfiguration("use_sim_time")),
-            SetParameter("map", LaunchConfiguration("map")),
-            SetParameter("map_directory", LaunchConfiguration("map_directory")),
-            SetParameter("ego_spawn_pose", LaunchConfiguration("ego_spawn_pose")),
             *nodes,
         ]
     )

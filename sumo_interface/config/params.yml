@@ -5,17 +5,14 @@
     realtime_factor: 1.0
     sim_step: 0.01
     start_unix_time_stamp: -1.0  # offset added to the SUMO time to obtain the ROS time; if negative, uses wall-clock time at simulation start (Unix time is required for ETSI ITS messages)
-    enable_traci_server: false
     traci_server_port: 8813
-    traci_server_num_clients: 1  # only takes effect if enable_traci_server is 'true'
+    traci_server_num_clients: 1  # only takes effect if the launch argument enable_traci_server is true
     # Traffic behavior
     sumo_time_to_teleport: -1.0  # -1 disables automatic jam teleportation
     sumo_max_num_vehicles: 100   # maximum number of vehicles in the network at the same time, incl. ego and connected vehicles
     sumo_rerouting_period: 0.0   # 0 = reroute only at vehicle departure (prevents cyclic batch rerouting)
 
-    # Simulation map configuration
-    map: campus
-    map_directory: ""  # directory of the SUMO configs <map>.sumocfg; empty for the demo maps installed with the package
+    # Simulation map configuration: set by the launch arguments map and map_directory
 
     # ROS Interface settings
     objects_frequency: 10.0
@@ -25,7 +22,7 @@
     ego_vehicle_id: "ego"
     # ego_etsi_station_id: 1     # optional ETSI ITS station ID, defaults to a hash of ego_vehicle_id
     ego_vehicle_type: "DEFAULT_VEHTYPE"
-    # Spawn pose:
+    # Spawn pose (launch argument ego_spawn_pose):
     #   XY: "x,y,yaw", "x,y,z,yaw", "x,y,z,roll,pitch,yaw" (z/roll/pitch ignored)
     #   WGS84:   "lat,lon,yaw,wgs84", "lat,lon,alt,yaw,wgs84", "lat,lon,alt,roll,pitch,yaw,wgs84"
     #            (alt/roll/pitch ignored)
