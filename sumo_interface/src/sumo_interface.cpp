@@ -90,7 +90,7 @@ perception_msgs::msg::EgoData createEgoData(const std::string& vehicle_id,
   return data;
 }
 
-/// Ego data of a connected vehicle in its own frame, published on ~/<name>/ego_data and sent as its CAM
+/// Ego data of a connected vehicle in its own frame, published on ~/<source-name>/ego_data and sent as its CAM
 perception_msgs::msg::EgoData createConnectedVehicleData(const ObjectListSource& source,
                                                          const builtin_interfaces::msg::Time& stamp) {
   auto data = createEgoData(source.name, source.name, source.etsi_station_id, stamp);

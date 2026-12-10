@@ -63,9 +63,9 @@ The output parameters `enable_etsi_its_messages`, `publish_perception_regions`, 
 | `object_list_source_params.<source-name>.enable_etsi_its_messages` / `.publish_perception_regions` / `.visualize_object_list_sources` / `.connected_vehicle_routes.enabled` | `bool` | global value | Per-source override of the output parameters |
 
 ```yaml
-object_list_sources: ["srisu1", "connected1"]
+object_list_sources: ["rsu1", "connected1"]
 object_list_source_params:
-  srisu1:
+  rsu1:
     type: rsu
     pose:
       latitude: 50.779692
@@ -78,7 +78,7 @@ object_list_source_params:
   connected1:
     type: vehicle
     pose: {x: 978.8, y: 458.0, yaw: -8.0}  # in the SUMO map frame of the campus map
-    vehicle_type: "vehicle.audi.tt"
+    vehicle_type: "DEFAULT_VEHTYPE"
     etsi_station_id: 2001
     perception_region_shape:
       polygonal:
