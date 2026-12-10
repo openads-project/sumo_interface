@@ -21,12 +21,12 @@ flowchart LR
     NODE -->|~/ego_vehicle/gnss| P6:::hidden
     NODE -->|~/ego_vehicle/cpm| P7:::hidden
     NODE -->|~/ego_vehicle/cam| P8:::hidden
-    NODE -->|'~/' + source.name + '/cpm'| P9:::hidden
-    NODE -->|'~/' + source.name + '/cam'| P10:::hidden
-    NODE -->|'~/' + source->name + '/object_list'| P11:::hidden
-    NODE -->|'~/' + source->name + '/perception_region'| P12:::hidden
-    NODE -->|'~/' + source->name + '/ego_data'| P13:::hidden
-    NODE -->|'~/' + source->name + '/route'| P14:::hidden
+    NODE -->|~/&lt;source-name&gt;/cpm| P9:::hidden
+    NODE -->|~/&lt;source-name&gt;/cam| P10:::hidden
+    NODE -->|~/&lt;source-name&gt;/object_list| P11:::hidden
+    NODE -->|~/&lt;source-name&gt;/perception_region| P12:::hidden
+    NODE -->|~/&lt;source-name&gt;/ego_data| P13:::hidden
+    NODE -->|~/&lt;source-name&gt;/route| P14:::hidden
     classDef hidden display: none;
 ```
 
