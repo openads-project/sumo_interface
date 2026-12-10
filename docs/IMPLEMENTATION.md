@@ -35,28 +35,32 @@ The package ships the demo map `campus` in [sumo_interface/maps](../sumo_interfa
 
 ## Object List Sources
 
-Besides the ego vehicle, roadside units and connected vehicles can publish the SUMO vehicles they perceive. Each source acts as an ideal sensor: it publishes every vehicle within its perception region, except itself.
+In addition to the ego vehicle, *object list sources* publish the SUMO vehicles they perceive. Each source acts as an ideal sensor: it publishes every vehicle within its perception region, except itself. There are two types:
 
 - **Roadside units** (`type: rsu`) stand at a fixed pose.
 - **Connected vehicles** (`type: vehicle`) are spawned at their pose and driven by SUMO on endless random routes. They are blue in the SUMO GUI and are respawned if they leave the network.
+
+Each source is listed by name in `object_list_sources` and configured under `object_list_source_params.<source-name>`:
+
+- **Name**: only letters, digits and underscores, starting with a letter; it must not clash with other frames or SUMO vehicle IDs.
 - **Pose**: WGS84 (`latitude`, `longitude`) or SUMO map coordinates (`x`, `y`), plus `yaw` in degrees counter-clockwise from east.
 - **Perception region**: a circle or a polygon in the source frame (x forward, y left).
-- **Outputs**: each source publishes `~/<name>/object_list` in its own frame `<name>`, and, depending on the parameters below, its CPM, its perception region (e.g. for RViz) and its visualization in the SUMO GUI. Connected vehicles also publish their ego data, CAM and [planned route](#connected-vehicle-routes). The transform `sumo_map` → `<name>` is published on `/tf_static` (roadside units) or `/tf` (connected vehicles).
-- **Names** may contain only letters, digits and underscores, start with a letter, and must not clash with other frames or SUMO vehicle IDs.
+
+Each source publishes its object list on `~/<source-name>/object_list` in its own frame `<source-name>`, whose transform from `sumo_map` is published on `/tf_static` (roadside units) or `/tf` (connected vehicles). Depending on the parameters below, a source also publishes its CPM and its perception region (e.g. for RViz), and is drawn in the SUMO GUI. Connected vehicles additionally publish their ego data, CAM and [planned route](#connected-vehicle-routes). For all topics, see [Published Topics](../sumo_interface/README.md#published-topics).
 
 The output parameters `enable_etsi_its_messages`, `publish_perception_regions`, `visualize_object_list_sources` and `connected_vehicle_routes.enabled` apply to all sources, unless overridden for a single source:
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `object_list_source_params.<name>.type` | `string` | | `rsu` (roadside unit) or `vehicle` (connected vehicle) |
-| `object_list_source_params.<name>.pose.latitude` / `.longitude` | `double` | | WGS84 position (or spawn position) in degrees |
-| `object_list_source_params.<name>.pose.x` / `.y` | `double` | | Alternatively, the position in the SUMO map frame in m |
-| `object_list_source_params.<name>.pose.yaw` | `double` | `0.0` | Heading of the source frame in degrees, counter-clockwise from east |
-| `object_list_source_params.<name>.vehicle_type` | `string` | `"DEFAULT_VEHTYPE"` | SUMO vehicle type of a connected vehicle |
-| `object_list_source_params.<name>.etsi_station_id` | `int` | hash of `<name>` | ETSI ITS station ID, see [Vehicle and Station IDs](#vehicle-and-station-ids) |
-| `object_list_source_params.<name>.perception_region_shape.circular.radius` | `double` | | Radius of a circular perception region in m |
-| `object_list_source_params.<name>.perception_region_shape.polygonal.polygon.x` / `.y` | `double[]` | | Nodes of a polygonal perception region in m (at least 3) |
-| `object_list_source_params.<name>.enable_etsi_its_messages` / `.publish_perception_regions` / `.visualize_object_list_sources` / `.connected_vehicle_routes.enabled` | `bool` | global value | Per-source override of the output parameters |
+| `object_list_source_params.<source-name>.type` | `string` | | `rsu` (roadside unit) or `vehicle` (connected vehicle) |
+| `object_list_source_params.<source-name>.pose.latitude` / `.longitude` | `double` | | WGS84 position (or spawn position) in degrees |
+| `object_list_source_params.<source-name>.pose.x` / `.y` | `double` | | Alternatively, the position in the SUMO map frame in m |
+| `object_list_source_params.<source-name>.pose.yaw` | `double` | `0.0` | Heading of the source frame in degrees, counter-clockwise from east |
+| `object_list_source_params.<source-name>.vehicle_type` | `string` | `"DEFAULT_VEHTYPE"` | SUMO vehicle type of a connected vehicle |
+| `object_list_source_params.<source-name>.etsi_station_id` | `int` | hash of `<source-name>` | ETSI ITS station ID, see [Vehicle and Station IDs](#vehicle-and-station-ids) |
+| `object_list_source_params.<source-name>.perception_region_shape.circular.radius` | `double` | | Radius of a circular perception region in m |
+| `object_list_source_params.<source-name>.perception_region_shape.polygonal.polygon.x` / `.y` | `double[]` | | Nodes of a polygonal perception region in m (at least 3) |
+| `object_list_source_params.<source-name>.enable_etsi_its_messages` / `.publish_perception_regions` / `.visualize_object_list_sources` / `.connected_vehicle_routes.enabled` | `bool` | global value | Per-source override of the output parameters |
 
 ```yaml
 object_list_sources: ["srisu1", "connected1"]
@@ -85,7 +89,7 @@ object_list_source_params:
 
 ## Vehicle and Station IDs
 
-The ego vehicle and each object list source have a unique ETSI ITS station ID, set by `ego_etsi_station_id` and `object_list_source_params.<name>.etsi_station_id`. If not set, it is derived from a hash of the SUMO vehicle ID or source name, so it stays the same across runs.
+The ego vehicle and each object list source have a unique ETSI ITS station ID, set by `ego_etsi_station_id` and `object_list_source_params.<source-name>.etsi_station_id`. If not set, it is derived from a hash of the SUMO vehicle ID or source name, so it stays the same across runs.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -103,7 +107,7 @@ The same ID identifies a station in all its ROS and ETSI ITS messages:
 
 ## Connected Vehicle Routes
 
-Each connected vehicle publishes the route it is about to drive as `route_planning_msgs/msg/Route` ([planning_interfaces](https://github.com/ika-rwth-aachen/planning_interfaces)) on `~/<name>/route`, in frame `sumo_map`, e.g. as input for cooperative planning. The route is a window from `length_behind` behind to `length_ahead` ahead of the vehicle, sampled every `sampling_distance`, and contains:
+Each connected vehicle publishes the route it is about to drive as `route_planning_msgs/msg/Route` ([planning_interfaces](https://github.com/ika-rwth-aachen/planning_interfaces)) on `~/<source-name>/route`, in frame `sumo_map`, e.g. as input for cooperative planning. The route is a window from `length_behind` behind to `length_ahead` ahead of the vehicle, sampled every `sampling_distance`, and contains:
 
 - the lanes the vehicle may use, with the suggested lane, lane boundaries and speed limits,
 - the traffic lights, right of way, yield and stop rules at each junction,

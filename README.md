@@ -15,7 +15,14 @@
 
 **ROS 2 Interface for the SUMO Traffic Simulator**
 
-The [sumo_interface](sumo_interface/README.md) package runs the microscopic traffic simulator [SUMO](https://eclipse.dev/sumo/) and connects it to ROS 2 and the interfaces of OpenADS. It publishes the simulated traffic as object lists ([perception_msgs](https://github.com/ika-rwth-aachen/perception_interfaces)): in the map frame, around a controllable ego vehicle, and as perceived by roadside units and connected vehicles, also as ETSI ITS CPMs and CAMs ([etsi_its_messages](https://github.com/ika-rwth-aachen/etsi_its_messages)), together with the planned routes of the connected vehicles ([planning_interfaces](https://github.com/ika-rwth-aachen/planning_interfaces)). The ego vehicle follows Ackermann control commands of an automated driving stack or of the included manual control GUI. The node publishes the simulation clock and lets further TraCI clients connect to SUMO.
+The [sumo_interface](sumo_interface/README.md) package runs the microscopic traffic simulator [SUMO](https://eclipse.dev/sumo/) and connects it to ROS 2 and the interfaces of OpenADS. Its ROS 2 node publishes the simulated traffic in several forms:
+
+- a global object list ([`perception_msgs/ObjectList`](https://github.com/ika-rwth-aachen/perception_interfaces)) in the map frame,
+- local object lists of the same type in the vicinity of a controllable ego vehicle, of roadside units, and of connected vehicles,
+- ETSI ITS CPMs of these stations and CAMs of the vehicles ([etsi_its_messages](https://github.com/ika-rwth-aachen/etsi_its_messages)),
+- the planned routes of the connected vehicles ([`route_planning_msgs/Route`](https://github.com/ika-rwth-aachen/planning_interfaces)).
+
+The ego vehicle follows Ackermann control commands of an automated driving stack or of the included manual control GUI. The node also publishes the simulation clock and lets further TraCI clients connect to SUMO.
 
 <p align="center">
   <strong>🚀 <a href="#-quick-start">Quick Start</a></strong> • <strong>💻 <a href="#-development">Development</a></strong> • <strong>📝 <a href="#-documentation">Documentation</a></strong>
@@ -44,13 +51,13 @@ The [sumo_interface](sumo_interface/README.md) package runs the microscopic traf
     xhost -local: # revoke GUI forwarding permissions
     ```
 
-### Further Usage
+### Features and Configuration
 
-- [Use Other SUMO Scenarios](docs/IMPLEMENTATION.md#use-other-sumo-scenarios): run the nodes on your own SUMO map instead of the demo map `campus`
-- [Object List Sources](docs/IMPLEMENTATION.md#object-list-sources): roadside units and connected vehicles that publish the SUMO vehicles they perceive
-- [Vehicle and Station IDs](docs/IMPLEMENTATION.md#vehicle-and-station-ids): ETSI ITS station IDs and object IDs in ROS and ETSI ITS messages
-- [Connected Vehicle Routes](docs/IMPLEMENTATION.md#connected-vehicle-routes): planned routes published by the connected vehicles
-- [TraCI Clients](docs/IMPLEMENTATION.md#traci-clients): connect further TraCI clients to SUMO
+- [Use Other SUMO Scenarios](docs/IMPLEMENTATION.md#use-other-sumo-scenarios): run the simulation on your own SUMO map, e.g. generated from OpenStreetMap, instead of the demo map `campus`
+- [Object List Sources](docs/IMPLEMENTATION.md#object-list-sources): add roadside units and connected vehicles that publish the SUMO vehicles they perceive as object lists and CPMs
+- [Vehicle and Station IDs](docs/IMPLEMENTATION.md#vehicle-and-station-ids): set the ETSI ITS station IDs and see how they identify vehicles in ROS and ETSI ITS messages
+- [Connected Vehicle Routes](docs/IMPLEMENTATION.md#connected-vehicle-routes): receive the planned routes of the connected vehicles, including lanes and traffic rules, e.g. for cooperative planning
+- [TraCI Clients](docs/IMPLEMENTATION.md#traci-clients): connect further TraCI clients to SUMO, e.g. to control the simulation time
 
 ## 💻 Development
 

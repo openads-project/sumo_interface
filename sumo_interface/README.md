@@ -1,6 +1,6 @@
 # `sumo_interface`
 
-ROS 2 interface between the SUMO traffic simulator and ika perception messages
+ROS 2 Interface for the SUMO Traffic Simulator
 
 ## Nodes
 
@@ -51,12 +51,12 @@ flowchart LR
 | `~/ego_vehicle/gnss` | `sensor_msgs/msg/NavSatFix` | Ego vehicle GNSS fix (only published if `enable_ego_vehicle` is true) |
 | `~/ego_vehicle/cpm` | `etsi_its_cpm_ts_msgs/msg/CollectivePerceptionMessage` | `~/ego_vehicle/object_list` as CPM sent by the ego vehicle, with a circle of `ego_radius` as perception region if `ego_radius` is positive (only published if `enable_etsi_its_messages` and `enable_ego_vehicle` are true) |
 | `~/ego_vehicle/cam` | `etsi_its_cam_msgs/msg/CAM` | `~/ego_vehicle/ego_data` as CAM (only published if `enable_etsi_its_messages` and `enable_ego_vehicle` are true) |
-| `"~/" + source.name + "/cpm"` | `etsi_its_cpm_ts_msgs/msg/CollectivePerceptionMessage` | `~/<source>/object_list` as CPM, with the perception region of the source (only published if `enable_etsi_its_messages` is true for the source) |
-| `"~/" + source.name + "/cam"` | `etsi_its_cam_msgs/msg/CAM` | `~/<source>/ego_data` of a connected vehicle source as CAM (only published if `enable_etsi_its_messages` is true for the source) |
-| `"~/" + source->name + "/object_list"` | `perception_msgs/msg/ObjectList` | SUMO vehicles within the perception region of an [object list source](../docs/IMPLEMENTATION.md#object-list-sources), in frame `<source>` |
-| `"~/" + source->name + "/perception_region"` | `geometry_msgs/msg/PolygonStamped` | Perception region of an object list source in frame `<source>`, with each object list; circles as polygon with 72 nodes (only published if `publish_perception_regions` is true for the source) |
-| `"~/" + source->name + "/ego_data"` | `perception_msgs/msg/EgoData` | Ego data of a connected vehicle source in frame `<source>`, like `~/ego_vehicle/ego_data` of the ego vehicle |
-| `"~/" + source->name + "/route"` | `route_planning_msgs/msg/Route` | Planned route of a connected vehicle source in frame `sumo_map` (only published if `connected_vehicle_routes.enabled` is true for the source), see [Connected Vehicle Routes](../docs/IMPLEMENTATION.md#connected-vehicle-routes) |
+| `~/<source-name>/cpm` | `etsi_its_cpm_ts_msgs/msg/CollectivePerceptionMessage` | `~/<source-name>/object_list` as CPM, with the perception region of the source (only published if `enable_etsi_its_messages` is true for the source) |
+| `~/<source-name>/cam` | `etsi_its_cam_msgs/msg/CAM` | `~/<source-name>/ego_data` of a connected vehicle source as CAM (only published if `enable_etsi_its_messages` is true for the source) |
+| `~/<source-name>/object_list` | `perception_msgs/msg/ObjectList` | SUMO vehicles within the perception region of an [object list source](../docs/IMPLEMENTATION.md#object-list-sources), in frame `<source-name>` |
+| `~/<source-name>/perception_region` | `geometry_msgs/msg/PolygonStamped` | Perception region of an object list source in frame `<source-name>`, with each object list; circles as polygon with 72 nodes (only published if `publish_perception_regions` is true for the source) |
+| `~/<source-name>/ego_data` | `perception_msgs/msg/EgoData` | Ego data of a connected vehicle source in frame `<source-name>`, like `~/ego_vehicle/ego_data` of the ego vehicle |
+| `~/<source-name>/route` | `route_planning_msgs/msg/Route` | Planned route of a connected vehicle source in frame `sumo_map` (only published if `connected_vehicle_routes.enabled` is true for the source), see [Connected Vehicle Routes](../docs/IMPLEMENTATION.md#connected-vehicle-routes) |
 
 #### Parameters
 
@@ -94,13 +94,13 @@ flowchart LR
 | `target_frame_fov_radius` | `float` | `-1.0` | Radius in meters for target-frame FoV object list publishing (<= 0 disables) |
 | `enable_etsi_its_messages` | `bool` | `true` | Publish object lists as ETSI ITS CPMs and ego data as ETSI ITS CAM (requires Unix time, see `start_unix_time_stamp`); for the object list sources the default, see [per-source outputs](../docs/IMPLEMENTATION.md#object-list-sources) |
 | `visualize_object_list_sources` | `bool` | `true` | Draw the roadside units and the perception regions of the [object list sources](../docs/IMPLEMENTATION.md#object-list-sources) in the SUMO GUI; default of each source |
-| `publish_perception_regions` | `bool` | `false` | Publish the perception region of the [object list sources](../docs/IMPLEMENTATION.md#object-list-sources) on `~/<source>/perception_region`; default of each source |
+| `publish_perception_regions` | `bool` | `false` | Publish the perception region of the [object list sources](../docs/IMPLEMENTATION.md#object-list-sources) on `~/<source-name>/perception_region`; default of each source |
 | `connected_vehicle_routes.enabled` | `bool` | `true` | Publish the [routes of the connected vehicles](../docs/IMPLEMENTATION.md#connected-vehicle-routes); default of each connected vehicle |
 | `connected_vehicle_routes.frequency` | `float` | `10.0` | Maximum frequency of the routes in Hz (at most `objects_frequency`); a route of 320 m is about 70 KiB |
 | `connected_vehicle_routes.sampling_distance` | `float` | `1.0` | Distance between route elements in m |
 | `connected_vehicle_routes.length_ahead` | `float` | `300.0` | Length of the routes ahead of the vehicles in m |
 | `connected_vehicle_routes.length_behind` | `float` | `20.0` | Length of the routes behind the vehicles in m |
-| `object_list_sources` | `string[]` | `[]` | Names of the [object list sources](../docs/IMPLEMENTATION.md#object-list-sources); each is configured under `object_list_source_params.<name>` |
+| `object_list_sources` | `string[]` | `[]` | Names of the [object list sources](../docs/IMPLEMENTATION.md#object-list-sources); each is configured under `object_list_source_params.<source-name>` |
 
 ### `manual_control`
 
