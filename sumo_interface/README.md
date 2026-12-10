@@ -172,7 +172,7 @@ flowchart LR
 | `controls_manual_topic` | `"~/controls_manual"` | topic name for manual ego control commands |
 | `manual_control_override_topic` | `"~/manual_control_override"` | topic name for manual control override |
 | `name` | `"manual_control"` | manual control node name |
-| `namespace` | `"sumo"` | manual control node namespace |
+| `namespace` | `""` | node namespace |
 | `params` | `os.path.join(get_package_share_directory("sumo_interface"), "config", "params_manual_control.yml")` | path to manual control parameter file |
 | `log_level` | `"info"` | ROS logging level (debug, info, warn, error, fatal) |
 | `use_sim_time` | `"true"` | use simulation clock |

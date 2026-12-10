@@ -28,7 +28,7 @@ def generate_launch_description():
 
     args = [
         DeclareLaunchArgument("name", default_value="manual_control", description="manual control node name"),
-        DeclareLaunchArgument("namespace", default_value="sumo", description="manual control node namespace"),
+        DeclareLaunchArgument("namespace", default_value="", description="node namespace"),
         DeclareLaunchArgument(
             "params",
             default_value=os.path.join(get_package_share_directory("sumo_interface"), "config", "params_manual_control.yml"),
