@@ -4,7 +4,7 @@
 
   <name>sumo_interface</name>
   <version>2.1.0</version>
-  <description>ROS 2 interface between the SUMO traffic simulator and ika perception messages</description>
+  <description>ROS 2 Interface for the SUMO Traffic Simulator</description>
 
   <maintainer email="silas.damaschke@ika.rwth-aachen.de">Silas Damaschke</maintainer>
   <author email="silas.damaschke@ika.rwth-aachen.de">Silas Damaschke</author>

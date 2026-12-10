@@ -106,7 +106,7 @@ Package and node interfaces are documented in the respective package READMEs lis
 
 | Package | Description |
 | --- | --- |
-| [sumo_interface](sumo_interface/README.md) | ROS 2 interface between the SUMO traffic simulator and ika perception messages |
+| [sumo_interface](sumo_interface/README.md) | ROS 2 Interface for the SUMO Traffic Simulator |
 
 ## ⚖️ Licensing
 

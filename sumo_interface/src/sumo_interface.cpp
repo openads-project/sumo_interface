@@ -309,7 +309,7 @@ SumoInterface::SumoInterface() : Node("sumo_interface") {
   this->declareAndLoadParameter(
       "publish_perception_regions", publish_perception_regions_,
       "Publish the perception region of the [object list sources](../docs/IMPLEMENTATION.md#object-list-sources) on "
-      "`~/<source>/perception_region`; default of each source",
+      "`~/<source-name>/perception_region`; default of each source",
       false);
 
   // Routes of the connected vehicles
@@ -1238,7 +1238,7 @@ void SumoInterface::loadObjectListSources() {
   this->declareAndLoadParameter(
       "object_list_sources", object_list_source_names_,
       "Names of the [object list sources](../docs/IMPLEMENTATION.md#object-list-sources); each is configured under "
-      "`object_list_source_params.<name>`",
+      "`object_list_source_params.<source-name>`",
       false);
   for (const auto& name : object_list_source_names_) {
     try {
