@@ -16,7 +16,7 @@ namespace utils = sumo_interface::utils;
 
 namespace sumo_interface {
 
-namespace {source-name 
+namespace {
 
 struct OrientedBox2D {
   tf2::Vector3 center;
@@ -1394,17 +1394,18 @@ void SumoInterface::setupObjectListSources() {
   const auto vehicle_types = libsumo::VehicleType::getIDList();
   const auto boundary = libsumo::Simulation::getNetBoundary().value;  // lower left and upper right corner
 
-  for (auto source = object_list_sources_.begin(); source != object_list_sources_.end();) {
-    const bool is_vehicle = source->type == ObjectListSource::Type::VEHICLE;
-    if (is_vehicle && std::find(vehicle_types.begin(), vehicle_types.end(), source->vehicle_type) == vehicle_types.end()) {
-      RCLCPP_ERROR(this->get_logger(), "Ignoring connected vehicle '%s': unknown SUMO vehicle type '%s'", source->name.c_str(),
-                   source->vehicle_type.c_str());
-      source = object_list_sources_.erase(source);
+  for (auto it = object_list_sources_.begin(); it != object_list_sources_.end();) {
+    ObjectListSource& source = *it;
+    const bool is_vehicle = source.type == ObjectListSource::Type::VEHICLE;
+    if (is_vehicle && std::find(vehicle_types.begin(), vehicle_types.end(), source.vehicle_type) == vehicle_types.end()) {
+      RCLCPP_ERROR(this->get_logger(), "Ignoring connected vehicle '%s': unknown SUMO vehicle type '%s'", source.name.c_str(),
+                   source.vehicle_type.c_str());
+      it = object_list_sources_.erase(it);
       continue;
     }
 
     // Pose in SUMO coordinates
-    const SourcePose& configured = source->configured_pose;
+    const SourcePose& configured = source.configured_pose;
     Pose2D pose{configured.x, configured.y, utils::wrapToPi(configured.yaw * M_PI / 180.0)};
     if (configured.is_wgs84) {
       try {
@@ -1415,63 +1416,63 @@ void SumoInterface::setupObjectListSources() {
         RCLCPP_ERROR(this->get_logger(),
                      "Ignoring object list source '%s': cannot convert its WGS84 position to SUMO "
                      "coordinates: %s",
-                     source->name.c_str(), ex.what());
-        source = object_list_sources_.erase(source);
+                     source.name.c_str(), ex.what());
+        it = object_list_sources_.erase(it);
         continue;
       }
     }
-    source->pose = utils::EgoSpawnPose{pose.x, pose.y, utils::yawToSumoAngle(pose.yaw)};
+    source.pose = utils::EgoSpawnPose{pose.x, pose.y, utils::yawToSumoAngle(pose.yaw)};
     if (boundary.size() == 2 &&
         (pose.x < boundary[0].x || pose.y < boundary[0].y || pose.x > boundary[1].x || pose.y > boundary[1].y)) {
       RCLCPP_WARN(this->get_logger(),
                   "Object list source '%s' at SUMO XY (%.2f, %.2f) lies outside the network "
                   "boundary (%.2f, %.2f) to (%.2f, %.2f)%s",
-                  source->name.c_str(), pose.x, pose.y, boundary[0].x, boundary[0].y, boundary[1].x, boundary[1].y,
+                  source.name.c_str(), pose.x, pose.y, boundary[0].x, boundary[0].y, boundary[1].x, boundary[1].y,
                   configured.is_wgs84 ? ", check pose.latitude and pose.longitude" : "");
     }
 
-    source->object_list_pub = this->create_publisher<perception_msgs::msg::ObjectList>("~/" + source->name + "/object_list", 10);
-    if (source->publish_perception_regions) {
-      source->perception_region_pub =
-          this->create_publisher<geometry_msgs::msg::PolygonStamped>("~/" + source->name + "/perception_region", 10);
-      RCLCPP_INFO(this->get_logger(), "Object list source '%s' publishes its perception region to '%s'", source->name.c_str(),
-                  source->perception_region_pub->get_topic_name());
+    source.object_list_pub = this->create_publisher<perception_msgs::msg::ObjectList>("~/" + source.name + "/object_list", 10);
+    if (source.publish_perception_regions) {
+      source.perception_region_pub =
+          this->create_publisher<geometry_msgs::msg::PolygonStamped>("~/" + source.name + "/perception_region", 10);
+      RCLCPP_INFO(this->get_logger(), "Object list source '%s' publishes its perception region to '%s'", source.name.c_str(),
+                  source.perception_region_pub->get_topic_name());
     }
     if (is_vehicle) {
       // Spawned by updateConnectedVehicles, which also respawns the vehicle if it leaves the network
       RCLCPP_INFO(this->get_logger(),
                   "Connected vehicle '%s' (station ID %u, spawn at SUMO XY (%.2f, %.2f), yaw "
                   "%.1f deg) publishes its object list to '%s'",
-                  source->name.c_str(), source->etsi_station_id, pose.x, pose.y, configured.yaw,
-                  source->object_list_pub->get_topic_name());
-      source->ego_data_pub = this->create_publisher<perception_msgs::msg::EgoData>("~/" + source->name + "/ego_data", 10);
-      RCLCPP_INFO(this->get_logger(), "Connected vehicle '%s' publishes its ego data to '%s'", source->name.c_str(),
-                  source->ego_data_pub->get_topic_name());
-      if (source->publish_route) {
-        source->route_pub = this->create_publisher<route_planning_msgs::msg::Route>("~/" + source->name + "/route", 10);
+                  source.name.c_str(), source.etsi_station_id, pose.x, pose.y, configured.yaw,
+                  source.object_list_pub->get_topic_name());
+      source.ego_data_pub = this->create_publisher<perception_msgs::msg::EgoData>("~/" + source.name + "/ego_data", 10);
+      RCLCPP_INFO(this->get_logger(), "Connected vehicle '%s' publishes its ego data to '%s'", source.name.c_str(),
+                  source.ego_data_pub->get_topic_name());
+      if (source.publish_route) {
+        source.route_pub = this->create_publisher<route_planning_msgs::msg::Route>("~/" + source.name + "/route", 10);
         if (!route_builder_) route_builder_ = std::make_unique<ConnectedVehicleRouteBuilder>(route_config_);
-        RCLCPP_INFO(this->get_logger(), "Connected vehicle '%s' publishes its route to '%s'", source->name.c_str(),
-                    source->route_pub->get_topic_name());
+        RCLCPP_INFO(this->get_logger(), "Connected vehicle '%s' publishes its route to '%s'", source.name.c_str(),
+                    source.route_pub->get_topic_name());
       }
     } else {
-      source->available = true;
-      source->pose_in_map = pose;
-      tf_static_broadcaster_->sendTransform(utils::computeSumoMapChildTransform(this->now(), source->name, source->pose_in_map.x,
-                                                                                source->pose_in_map.y, source->pose_in_map.yaw));
+      source.available = true;
+      source.pose_in_map = pose;
+      tf_static_broadcaster_->sendTransform(utils::computeSumoMapChildTransform(this->now(), source.name, source.pose_in_map.x,
+                                                                                source.pose_in_map.y, source.pose_in_map.yaw));
       RCLCPP_INFO(this->get_logger(),
                   "Roadside unit '%s' (station ID %u, at SUMO XY (%.2f, %.2f), yaw %.1f deg) "
                   "publishes its object list to '%s'",
-                  source->name.c_str(), source->etsi_station_id, pose.x, pose.y, configured.yaw,
-                  source->object_list_pub->get_topic_name());
-      if (source->visualize) {
+                  source.name.c_str(), source.etsi_station_id, pose.x, pose.y, configured.yaw,
+                  source.object_list_pub->get_topic_name());
+      if (source.visualize) {
         try {
-          drawRoadsideUnit(*source, roadside_unit_color_);
+          drawRoadsideUnit(source, roadside_unit_color_);
         } catch (const libsumo::TraCIException& ex) {
-          RCLCPP_WARN(this->get_logger(), "Cannot draw roadside unit '%s' in the SUMO GUI: %s", source->name.c_str(), ex.what());
+          RCLCPP_WARN(this->get_logger(), "Cannot draw roadside unit '%s' in the SUMO GUI: %s", source.name.c_str(), ex.what());
         }
       }
     }
-    ++source;
+    ++it;
   }
 
   // Destinations of the connected vehicles: the largest set of edges usable by the vehicle class of their type that all
