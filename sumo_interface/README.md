@@ -23,10 +23,10 @@ flowchart LR
     NODE -->|~/ego_vehicle/cam| P8:::hidden
     NODE -->|'~/' + source.name + '/cpm'| P9:::hidden
     NODE -->|'~/' + source.name + '/cam'| P10:::hidden
-    NODE -->|'~/' + source->name + '/object_list'| P11:::hidden
-    NODE -->|'~/' + source->name + '/perception_region'| P12:::hidden
-    NODE -->|'~/' + source->name + '/ego_data'| P13:::hidden
-    NODE -->|'~/' + source->name + '/route'| P14:::hidden
+    NODE -->|'~/' + source.name + '/object_list'| P11:::hidden
+    NODE -->|'~/' + source.name + '/perception_region'| P12:::hidden
+    NODE -->|'~/' + source.name + '/ego_data'| P13:::hidden
+    NODE -->|'~/' + source.name + '/route'| P14:::hidden
     classDef hidden display: none;
 ```
 
@@ -53,10 +53,10 @@ flowchart LR
 | `~/ego_vehicle/cam` | `etsi_its_cam_msgs/msg/CAM` | `~/ego_vehicle/ego_data` as CAM (only published if `enable_etsi_its_messages` and `enable_ego_vehicle` are true) |
 | `"~/" + source.name + "/cpm"` | `etsi_its_cpm_ts_msgs/msg/CollectivePerceptionMessage` | `~/<source-name>/object_list` as CPM, with the perception region of the source (only published if `enable_etsi_its_messages` is true for the source) |
 | `"~/" + source.name + "/cam"` | `etsi_its_cam_msgs/msg/CAM` | `~/<source-name>/ego_data` of a connected vehicle source as CAM (only published if `enable_etsi_its_messages` is true for the source) |
-| `"~/" + source->name + "/object_list"` | `perception_msgs/msg/ObjectList` | SUMO vehicles within the perception region of an [object list source](../docs/IMPLEMENTATION.md#object-list-sources), in frame `<source-name>` |
-| `"~/" + source->name + "/perception_region"` | `geometry_msgs/msg/PolygonStamped` | Perception region of an object list source in frame `<source-name>`, with each object list; circles as polygon with 72 nodes (only published if `publish_perception_regions` is true for the source) |
-| `"~/" + source->name + "/ego_data"` | `perception_msgs/msg/EgoData` | Ego data of a connected vehicle source in frame `<source-name>`, like `~/ego_vehicle/ego_data` of the ego vehicle |
-| `"~/" + source->name + "/route"` | `route_planning_msgs/msg/Route` | Planned route of a connected vehicle source in frame `sumo_map` (only published if `connected_vehicle_routes.enabled` is true for the source), see [Connected Vehicle Routes](../docs/IMPLEMENTATION.md#connected-vehicle-routes) |
+| `"~/" + source.name + "/object_list"` | `perception_msgs/msg/ObjectList` | SUMO vehicles within the perception region of an [object list source](../docs/IMPLEMENTATION.md#object-list-sources), in frame `<source-name>` |
+| `"~/" + source.name + "/perception_region"` | `geometry_msgs/msg/PolygonStamped` | Perception region of an object list source in frame `<source-name>`, with each object list; circles as polygon with 72 nodes (only published if `publish_perception_regions` is true for the source) |
+| `"~/" + source.name + "/ego_data"` | `perception_msgs/msg/EgoData` | Ego data of a connected vehicle source in frame `<source-name>`, like `~/ego_vehicle/ego_data` of the ego vehicle |
+| `"~/" + source.name + "/route"` | `route_planning_msgs/msg/Route` | Planned route of a connected vehicle source in frame `sumo_map` (only published if `connected_vehicle_routes.enabled` is true for the source), see [Connected Vehicle Routes](../docs/IMPLEMENTATION.md#connected-vehicle-routes) |
 
 #### Parameters
 

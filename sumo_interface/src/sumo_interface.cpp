@@ -16,7 +16,7 @@ namespace utils = sumo_interface::utils;
 
 namespace sumo_interface {
 
-namespace {
+namespace {source-name 
 
 struct OrientedBox2D {
   tf2::Vector3 center;
