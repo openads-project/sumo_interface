@@ -1,0 +1,27 @@
+var searchData=
+[
+  ['radius_0',['radius',['../structsumo__interface_1_1PerceptionRegion.html#a1d606c2b37d0ebb164f4ffe470c5cd48',1,'sumo_interface::PerceptionRegion']]],
+  ['readme_2emd_1',['README.md',['../README_8md.html',1,'']]],
+  ['region_5fdrawn_2',['region_drawn',['../structsumo__interface_1_1ObjectListSource.html#a649c7992ba650b32daf606d2349dcf11',1,'sumo_interface::ObjectListSource']]],
+  ['regulationoflinkstate_3',['regulationOfLinkState',['../namespacesumo__interface.html#ae9d6c23eeb680eb925747436b95fa505',1,'sumo_interface']]],
+  ['removeconnectedvehicleregion_4',['removeConnectedVehicleRegion',['../namespacesumo__interface.html#a25df32526351e4ae0642165bd10cb288',1,'sumo_interface']]],
+  ['renderer_5f_5',['renderer_',['../classGuiApp.html#a75a27a30dff6021cdd9d9559d85afdb3',1,'GuiApp']]],
+  ['renderframe_6',['renderFrame',['../classGuiApp.html#afd89c2b7fe56da446b4ba6e024349a4b',1,'GuiApp']]],
+  ['requiredroutelengthahead_7',['requiredRouteLengthAhead',['../namespacesumo__interface.html#aa148adb1cb409b463651883aaf906aeb',1,'sumo_interface']]],
+  ['requireetsitransform_8',['requireEtsiTransform',['../classsumo__interface_1_1SumoInterface.html#a5b5bff1a89f7710b5a56c33b1d0e9afd',1,'sumo_interface::SumoInterface']]],
+  ['reset_9',['reset',['../structInputState.html#a57d82189b2cbf4e6682dbe5027f348dc',1,'InputState']]],
+  ['resolvetononinternallane_10',['resolveToNonInternalLane',['../namespacesumo__interface_1_1utils.html#af95a6022259bb9fa2b72a0dfedf8c77f',1,'sumo_interface::utils']]],
+  ['reverse_5fmode_11',['reverse_mode',['../classManualControlGui.html#a881bc4629250f59db6d201947379de0d',1,'ManualControlGui']]],
+  ['reverse_5fmode_5f_12',['reverse_mode_',['../classManualControlGui.html#ae79e1ab12403e4a5254d92794ffc34e8',1,'ManualControlGui']]],
+  ['rita_5fsensor_5fpolygon_13',['RITA_SENSOR_POLYGON',['../test__object__list__source_8cpp.html#a062584c4077e7128d22d080621b09052',1,'test_object_list_source.cpp']]],
+  ['roadside_5funit_5fcolor_5f_14',['roadside_unit_color_',['../classsumo__interface_1_1SumoInterface.html#a09f287572e400a0eda7f3130a12e414a',1,'sumo_interface::SumoInterface']]],
+  ['route_5fbuilder_5f_15',['route_builder_',['../classsumo__interface_1_1SumoInterface.html#a41af5b0d99939fdee6b2303963bd7ea9',1,'sumo_interface::SumoInterface']]],
+  ['route_5fconfig_5f_16',['route_config_',['../classsumo__interface_1_1SumoInterface.html#a729a20cd84c15e750fd616b819cabe5c',1,'sumo_interface::SumoInterface']]],
+  ['route_5fpub_17',['route_pub',['../structsumo__interface_1_1ObjectListSource.html#a8fb40f3b86f97ca13b028fd271df7f78',1,'sumo_interface::ObjectListSource']]],
+  ['routeconfig_18',['RouteConfig',['../structsumo__interface_1_1RouteConfig.html',1,'sumo_interface']]],
+  ['routes_19',['Connected Vehicle Routes',['../md_docs_2IMPLEMENTATION.html#autotoc_md14',1,'']]],
+  ['rsu_20',['RSU',['../structsumo__interface_1_1ObjectListSource.html#af01196a1e0d70ce5636cf3326afbaaf7a75988ec7a180ed96d48291db84701f84',1,'sumo_interface::ObjectListSource']]],
+  ['rt_5ffactor_5f_21',['rt_factor_',['../classsumo__interface_1_1SumoInterface.html#a2abd2d2ea663500d7a07ab91ed229c4d',1,'sumo_interface::SumoInterface']]],
+  ['run_22',['run',['../classGuiApp.html#a4977fc153038cd01a0a5a9ff98c58269',1,'GuiApp']]],
+  ['run_20tests_23',['Run Tests',['../index.html#autotoc_md6',1,'']]]
+];

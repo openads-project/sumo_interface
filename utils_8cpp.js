@@ -1,0 +1,26 @@
+var utils_8cpp =
+[
+    [ "addVehicleWithDummyRoute", "utils_8cpp.html#a8124c401b2be151ce88f5877ae27729a", null ],
+    [ "allowsVehicleClass", "utils_8cpp.html#aaa2d44fc08ec75986cb6e35214595f45", null ],
+    [ "classifySumoVehicleType", "utils_8cpp.html#a8d0522984409d15ecc6dc1726ea6a375", null ],
+    [ "computeEgoVehicleTransform", "utils_8cpp.html#a9164cbccc9713ec8991d5795f28fa4ff", null ],
+    [ "computeSumoMapChildTransform", "utils_8cpp.html#a3503026d951f1cdb609d144f388d9171", null ],
+    [ "computeSumoMapTransform", "utils_8cpp.html#ab96089d105b4be3541bf6497213cbf9b", null ],
+    [ "computeTargetFrameTransform", "utils_8cpp.html#a37225b91a547501739e66c4929c902f0", null ],
+    [ "createTargetFrameConfig", "utils_8cpp.html#acca61ffaf3de4197e2c2f7f79f7c88e3", null ],
+    [ "isInternalEdge", "utils_8cpp.html#a1d3378926b3ee051eb2b0d35fa1ad79f", null ],
+    [ "loadSumoMapOrigin", "utils_8cpp.html#afd584947cd136661df3e3c478627ecf8", null ],
+    [ "make2DTransform", "utils_8cpp.html#ac850f62e4b1a3e7cbfa3dec9eda4db67", null ],
+    [ "parseEgoSpawnPose", "utils_8cpp.html#af8b2d7ce4dea361134407e2aeb81d59c", null ],
+    [ "resolveToNonInternalLane", "utils_8cpp.html#af95a6022259bb9fa2b72a0dfedf8c77f", null ],
+    [ "setVehicleColor", "utils_8cpp.html#a1dee8a5ab14ec8ee3b54b9965c222678", null ],
+    [ "sumoAngleToYaw", "utils_8cpp.html#a9a87be9eb50c653ada1d3f1c88819212", null ],
+    [ "sumoMapOriginToUTM", "utils_8cpp.html#af59688206877c25f275b5c82c1b7baa9", null ],
+    [ "sumoToRosTime", "utils_8cpp.html#a3f7cdc04a4c212ace4f687453607ea5f", null ],
+    [ "toUTM", "utils_8cpp.html#aa8d4a4a30ae23446cab659379f42c9d4", null ],
+    [ "transformToFrame", "utils_8cpp.html#ade2ea609271130f97166c4bd04ef68ce", null ],
+    [ "utmFrameId", "utils_8cpp.html#ace3e16efe1a9028ca59756378a7f0669", null ],
+    [ "withinRadius", "utils_8cpp.html#af5e6ce9bb13a7316cb8d5f41b6e370a3", null ],
+    [ "wrapToPi", "utils_8cpp.html#a2a73f6138f00be555d68eb0febb41f70", null ],
+    [ "yawToSumoAngle", "utils_8cpp.html#a16678a6913a5bfa5663db50bfe35b521", null ]
+];
