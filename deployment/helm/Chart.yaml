@@ -1,0 +1,9 @@
+apiVersion: v2
+name: sumo-interface
+version: 2.1.0
+appVersion: 2.1.0
+description: ROS 2 Interface for the SUMO Traffic Simulator
+dependencies:
+  - repository: oci://ghcr.io/openads-project/openads-helm
+    name: openadservice
+    version: 1.3.0
