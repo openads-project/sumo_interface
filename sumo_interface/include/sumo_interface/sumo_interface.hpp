@@ -33,6 +33,7 @@
 #include <std_msgs/msg/string.hpp>
 
 #include <sumo_interface/connected_vehicle_route.hpp>
+#include <sumo_interface/connected_vehicle_route_request.hpp>
 #include <sumo_interface/object_list_source.hpp>
 #include <sumo_interface/utils.hpp>
 
@@ -46,6 +47,7 @@
 #include <GeographicLib/UTMUPS.hpp>
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <sensor_msgs/msg/nav_sat_fix.hpp>
+#include <std_srvs/srv/trigger.hpp>
 
 namespace sumo_interface {
 
@@ -226,8 +228,14 @@ class SumoInterface : public rclcpp::Node {
   void setupObjectListSources();
 
   /**
-   * @brief Respawns connected vehicles that left the network, extends their routes before they reach the end and
-   *        attaches their perception regions to them in the SUMO GUI
+   * @brief Creates the services ~/<source-name>/request_route, ~/<source-name>/cancel_route and
+   *        ~/<source-name>/get_route_status of a connected vehicle
+   */
+  void createRouteRequestServices(ObjectListSource& source);
+
+  /**
+   * @brief Respawns connected vehicles that left the network, extends their routes before they reach the end, follows
+   *        their route requests and attaches their perception regions to them in the SUMO GUI
    */
   void updateConnectedVehicles();
 
@@ -390,6 +398,11 @@ class SumoInterface : public rclcpp::Node {
   double connected_vehicle_route_frequency_ = 10.0;  // Hz
   RouteConfig route_config_;
   std::unique_ptr<ConnectedVehicleRouteBuilder> route_builder_;
+
+  // Route requests of the connected vehicles
+  bool enable_connected_vehicle_route_requests_ = true;  // default of each connected vehicle
+  double route_request_max_waypoint_distance_ = 5.0;     // m between a requested waypoint and the lane it is matched to
+  std::unique_ptr<ConnectedVehicleRouteRequests> route_requests_;
 
   // TraCI server configuration
   bool enable_traci_server_ = false;

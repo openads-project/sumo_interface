@@ -57,6 +57,7 @@ The ego vehicle follows Ackermann control commands of an automated driving stack
 - [Object List Sources](docs/IMPLEMENTATION.md#object-list-sources): add roadside units and connected vehicles that publish the SUMO vehicles they perceive as object lists and CPMs
 - [Vehicle and Station IDs](docs/IMPLEMENTATION.md#vehicle-and-station-ids): set the ETSI ITS station IDs and see how they identify vehicles in ROS and ETSI ITS messages
 - [Connected Vehicle Routes](docs/IMPLEMENTATION.md#connected-vehicle-routes): receive the planned routes of the connected vehicles, including lanes and traffic rules, e.g. for cooperative planning
+- [Connected Vehicle Route Requests](docs/IMPLEMENTATION.md#connected-vehicle-route-requests): send the connected vehicles along waypoints or to destinations via ROS services, compatible with `plan_route_action_client`
 - [TraCI Clients](docs/IMPLEMENTATION.md#traci-clients): connect further TraCI clients to SUMO, e.g. to control the simulation time
 
 ## 💻 Development

@@ -3,6 +3,10 @@ repositories:
     type: git
     url: https://github.com/ros-drivers/ackermann_msgs.git
     version: ros2
+  lanelet2_route_planning:
+    type: git
+    url: https://github.com/openads-project/lanelet2_route_planning.git
+    version: v2.2.0
   openads_etsi_its_conversion:
     type: git
     url: https://github.com/openads-project/openads_etsi_its_conversion.git
@@ -14,4 +18,4 @@ repositories:
   planning_interfaces:
     type: git
     url: https://github.com/ika-rwth-aachen/planning_interfaces.git
-    version: v1.2.0
+    version: v1.2.1

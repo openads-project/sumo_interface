@@ -3,7 +3,7 @@
 <package format="3">
 
   <name>sumo_interface</name>
-  <version>2.1.1</version>
+  <version>2.2.0</version>
   <description>ROS 2 Interface for the SUMO Traffic Simulator</description>
 
   <maintainer email="silas.damaschke@ika.rwth-aachen.de">Silas Damaschke</maintainer>
@@ -24,13 +24,16 @@
   <depend>etsi_its_cam_msgs</depend>
   <depend>etsi_its_cpm_ts_msgs</depend>
   <depend>etsi_its_msgs_utils</depend>
+  <depend>geographic_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>nav_msgs</depend>
   <depend>openads_etsi_its_conversion</depend>
+  <depend>plan_route_action_client</depend>
   <depend>rclcpp</depend>
   <depend>route_planning_msgs</depend>
   <depend>sensor_msgs</depend>
   <depend>std_msgs</depend>
+  <depend>std_srvs</depend>
   <depend>tf2</depend>
   <depend>tf2_ros</depend>
   <depend>tinyxml2</depend>

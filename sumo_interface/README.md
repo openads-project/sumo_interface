@@ -100,6 +100,8 @@ flowchart LR
 | `connected_vehicle_routes.sampling_distance` | `float` | `1.0` | Distance between route elements in m |
 | `connected_vehicle_routes.length_ahead` | `float` | `300.0` | Length of the routes ahead of the vehicles in m |
 | `connected_vehicle_routes.length_behind` | `float` | `20.0` | Length of the routes behind the vehicles in m |
+| `connected_vehicle_route_requests.enabled` | `bool` | `true` | Offer the [route request services](../docs/IMPLEMENTATION.md#connected-vehicle-route-requests) of the connected vehicles; default of each connected vehicle |
+| `connected_vehicle_route_requests.max_waypoint_distance` | `float` | `5.0` | Maximum distance between a requested waypoint and the lane it is matched to in m |
 | `object_list_sources` | `string[]` | `[]` | Names of the [object list sources](../docs/IMPLEMENTATION.md#object-list-sources); each is configured under `object_list_source_params.<source-name>` |
 
 ### `manual_control`

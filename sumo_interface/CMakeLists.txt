@@ -23,8 +23,10 @@ find_package(etsi_its_msgs_utils REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(openads_etsi_its_conversion REQUIRED)
+find_package(plan_route_action_client REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(std_srvs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(tinyxml2 REQUIRED)
@@ -35,6 +37,7 @@ set(TARGET_NAME sumo_interface)
 
 add_executable(${TARGET_NAME}
   src/connected_vehicle_route.cpp
+  src/connected_vehicle_route_request.cpp
   src/object_list_source.cpp
   src/sumo_interface.cpp
   src/utils.cpp
@@ -67,9 +70,11 @@ ament_target_dependencies(${TARGET_NAME}
   rclcpp
   perception_msgs
   perception_msgs_utils
+  plan_route_action_client
   route_planning_msgs
   sensor_msgs
   std_msgs
+  std_srvs
   tf2
   tf2_ros
 )
@@ -130,8 +135,10 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(${TARGET_NAME}_test
     test/test_connected_vehicle_route.cpp
+    test/test_connected_vehicle_route_request.cpp
     test/test_object_list_source.cpp
     src/connected_vehicle_route.cpp
+    src/connected_vehicle_route_request.cpp
     src/object_list_source.cpp
     src/utils.cpp
   )
@@ -142,6 +149,7 @@ if(BUILD_TESTING)
     etsi_its_cpm_ts_msgs
     geometry_msgs
     perception_msgs
+    plan_route_action_client
     rclcpp
     route_planning_msgs
     tf2

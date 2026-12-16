@@ -246,6 +246,10 @@ bool allowsVehicleClass(const std::vector<std::string>& allowed,
                          : std::find(allowed.begin(), allowed.end(), vehicle_class) != allowed.end();
 }
 
+bool laneAllowsVehicleClass(const std::string& lane_id, const std::string& vehicle_class) {
+  return allowsVehicleClass(libsumo::Lane::getAllowed(lane_id), libsumo::Lane::getDisallowed(lane_id), vehicle_class);
+}
+
 std::optional<std::string> resolveToNonInternalLane(const std::string& lane_id) {
   try {
     const std::string edge_id = libsumo::Lane::getEdgeID(lane_id);
