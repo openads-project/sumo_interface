@@ -7,7 +7,7 @@ import os
 
 from ament_index_python import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetLaunchConfiguration
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PythonExpression
@@ -94,10 +94,9 @@ def generate_launch_description():
 
     def sumo_interface_topic(topic_arg):
         """Resolve a topic of the sumo_interface node for a node in its namespace: ~/<topic> becomes <name>/<topic>."""
+        name = LaunchConfiguration("sumo_interface_name")
         topic = ["'", LaunchConfiguration(topic_arg), "'"]
-        return PythonExpression(
-            ["'", LaunchConfiguration("name"), "/' + ", *topic, "[2:] if ", *topic, ".startswith('~/') else ", *topic]
-        )
+        return PythonExpression(["'", name, "/' + ", *topic, "[2:] if ", *topic, ".startswith('~/') else ", *topic])
 
     nodes = [
         Node(
@@ -140,6 +139,8 @@ def generate_launch_description():
         [
             *args,
             SetParameter("use_sim_time", LaunchConfiguration("use_sim_time")),
+            # keep the node name for sumo_interface_topic(), as including the manual control launch file overwrites "name"
+            SetLaunchConfiguration("sumo_interface_name", LaunchConfiguration("name")),
             *nodes,
         ]
     )
